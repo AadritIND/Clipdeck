@@ -33,13 +33,13 @@ ClipDeck is a clipboard manager for people who copy all day and don't want a spr
 - **Search and filters** for text, links, images, and pinned clips.
 - **One-click copy** — click any row or press <kbd>Enter</kbd> to put it back on the clipboard.
 - **Pins** keep the clips you use constantly.
-- **Four-day auto-cleanup** removes unpinned clips that have been inactive for four days.
+- **Four-day auto-cleanup** removes unpinned clips that have been inactive for four days. Removed clips stay recoverable for seven days in the **Removed** tab, where each clip has an **UNDO** button.
 - **Images** are stored as PNGs with fast thumbnails.
 - **Tray resident** — no taskbar window, no dock icon clutter.
 - **Global summon shortcut** — <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> by default.
 - **Adjustable top-edge delay** — choose anywhere from 0.5 to 5.0 seconds in the deck settings.
 - **Auto-dismiss** — the deck closes shortly after your pointer leaves it.
-- **In-app updates** — the footer offers new GitHub releases, with download progress and restart-to-install.
+- **In-app updates** — the footer offers new GitHub releases, with download progress and restart-to-install. The update center in deck settings shows the current version, the last check time, release notes, and a manual installer download link.
 - **Local only** — clipboard history never leaves your computer; only update checks and downloads contact GitHub.
 
 ClipDeck copies to the clipboard; it does not auto-paste. Press <kbd>Ctrl</kbd>+<kbd>V</kbd> in the app you are working in.
@@ -65,7 +65,7 @@ The palette is warm graphite, paper cream, and safety orange. The display face i
 
 ### Installer
 
-1. Download **`ClipDeck-Setup-1.1.3.exe`** from the [latest release](https://github.com/AadritIND/Clipdeck/releases/latest).
+1. Download **`ClipDeck-Setup-1.1.4.exe`** from the [latest release](https://github.com/AadritIND/Clipdeck/releases/latest).
 2. Run the installer and choose an install location if you want one.
 3. The installer creates a Start Menu shortcut, a desktop shortcut, and an uninstaller.
 4. ClipDeck starts in the system tray. Look for the clipboard icon in the notification area.
@@ -93,9 +93,10 @@ ClipDeck 1.1.0 and newer check the latest stable GitHub release shortly after la
 - Click it to download; the button shows **DOWNLOADING n%**.
 - When the download completes, it changes to **RESTART TO UPDATE**; click it to install and relaunch.
 - The tray menu mirrors the same action and includes **Check for updates…**.
+- **DECK SETTINGS → UPDATE CENTER** shows the current version, the last check time, and a **CHECK NOW** button. It also shows the release notes for the latest GitHub release, the current update error with a **CLEAR** button, and manual links to download the installer or open the release page.
 - Downloads are verified against the SHA-512 in the release's `latest.yml`; the updater only reads from this repository's GitHub Releases.
 
-Update checks are disabled in development builds. The installer is unsigned, so Windows SmartScreen may warn when the downloaded update installer runs. Updates are offered from version 1.1.0 onward. The restart-to-install handoff was corrected in 1.1.2, so users on 1.0.0, 1.1.0, or 1.1.1 should install 1.1.3 once manually. Users on 1.1.2 or newer can use the in-app update.
+Update checks are disabled in development builds. The installer is unsigned, so Windows SmartScreen may warn when the downloaded update installer runs. Updates are offered from version 1.1.0 onward. The restart-to-install handoff was corrected in 1.1.2, so users on 1.0.0, 1.1.0, or 1.1.1 should install 1.1.4 once manually. Users on 1.1.2 or newer can use the in-app update.
 
 ## Using ClipDeck
 
@@ -157,7 +158,7 @@ ClipDeck has no account, analytics, or telemetry. Clipboard history never leaves
 
 Images are displayed through a private `clipdeck://` protocol. The renderer has a restrictive Content Security Policy and no network access. Clipboard contents are only written back to the Windows clipboard when you choose a clip.
 
-History is capped at 120 clips by default; pinned clips are kept when older clips are pruned. Unpinned clips whose last use is at least four days old are removed automatically at startup and then hourly; pinned clips are never removed by that cleanup. Use **Clear history…** in the tray menu to remove everything, or delete individual clips from the deck. Uninstalling leaves your history in place unless you remove the data directory yourself.
+History is capped at 120 clips by default; pinned clips are kept when older clips are pruned. Unpinned clips whose last use is at least four days old are removed automatically at startup and then hourly; pinned clips are never removed by that cleanup. Clips removed by that cleanup move to the **Removed** tab for seven days. Their images stay on disk during that time, and **UNDO** on a row or in the receipt restores the clip with a fresh last-used time. After seven days they are deleted for good. Use **Clear history…** in the tray menu to remove everything, including recently removed clips, or delete individual clips from the deck. Uninstalling leaves your history in place unless you remove the data directory yourself.
 
 ## Development
 
@@ -199,7 +200,7 @@ npm run dist
 The installer is written to:
 
 ```text
-dist/ClipDeck-Setup-1.1.3.exe
+dist/ClipDeck-Setup-1.1.4.exe
 ```
 
 `npm run pack` produces an unpacked build in `dist/win-unpacked/` for smoke testing without installing.
@@ -274,7 +275,7 @@ The footer only shows it when a newer stable GitHub release exists. Use **Check 
 
 ## Status
 
-Version **1.1.3** — adds four-day auto-cleanup for inactive unpinned clips, alongside the masthead settings control for personalizing the top-edge delay from 0.5 to 5.0 seconds, the 1.6-second default, and the corrected updater installer handoff. Windows is the primary target. The renderer and clipboard logic are cross-platform, but the installer, updater, and Startup shortcut flow are Windows-specific. macOS login-item support exists in the main process; Linux autostart is not implemented.
+Version **1.1.4** — adds the update center in deck settings (current version, last check, Check now, release notes, error clearing, and a manual installer download link) and the seven-day **Removed** tab with Undo for the four-day auto-cleanup of unpinned clips. It builds on 1.1.3's four-day cleanup, adjustable top-edge delay, and corrected updater installer handoff. Windows is the primary target. The renderer and clipboard logic are cross-platform, but the installer, updater, and Startup shortcut flow are Windows-specific. macOS login-item support exists in the main process; Linux autostart is not implemented.
 
 There is no automated test suite yet. The app is smoke-tested manually: clipboard text/image capture, image restore, list/search/filter rendering, pin/delete, hover reveal, pointer-leave dismissal, and the packaged executable.
 

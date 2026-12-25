@@ -16,6 +16,7 @@ const {
   nativeImage,
   protocol,
   screen,
+  shell,
 } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { JsonFile } = require('./store');
@@ -35,6 +36,7 @@ const MAX_CLIPS = 120;
 const MAX_TEXT = 1_000_000;
 const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
 const STALE_CLIP_MS = 4 * 24 * 60 * 60 * 1000;
+const REMOVED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const RETENTION_SWEEP_MS = 60 * 60 * 1000;
 const POLL_MS = 850;
 const EDGE_POLL_MS = 55;
@@ -48,6 +50,9 @@ const LEAVE_GRACE_MS = 180;
 const UPDATE_CHECK_DELAY_MS = 12_000;
 const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 const UPDATE_REVEAL_INTERVAL_MS = 30 * 60 * 1000;
+const RELEASES_API = 'https://api.github.com/repos/AadritIND/Clipdeck/releases/latest';
+const RELEASES_URL = 'https://github.com/AadritIND/Clipdeck/releases/latest';
+const RELEASE_FETCH_MIN_MS = 10 * 60 * 1000;
 
 // The renderer loads local files and image thumbnails through this scheme.
 protocol.registerSchemesAsPrivileged([
@@ -76,6 +81,7 @@ let clipStore = null;
 let settingsStore = null;
 let mediaDir = '';
 let clips = [];
+let removedClips = [];
 let settings = {
   launchAtLogin: true,
   paused: false,
@@ -106,6 +112,8 @@ let readyWarned = false;
 let updateTimer = null;
 let updateBusy = false;
 let manualUpdateCheck = false;
+let releaseBusy = false;
+let releaseFetchedAt = 0;
 let updateState = {
   enabled: false,
   status: 'idle',
@@ -113,6 +121,10 @@ let updateState = {
   percent: 0,
   message: '',
   checkedAt: 0,
+  notes: '',
+  notesVersion: null,
+  releaseUrl: RELEASES_URL,
+  downloadUrl: '',
 };
 
 const launchedHidden = process.argv.includes('--hidden') || process.argv.includes('--silent');
@@ -176,12 +188,21 @@ function publicClip(clip) {
   };
 }
 
+function publicRemovedClip(clip) {
+  return { ...publicClip(clip), removedAt: clip.removedAt };
+}
+
 function allItems() {
   return clips.map(publicClip);
 }
 
+function allRemoved() {
+  return removedClips.map(publicRemovedClip);
+}
+
 function saveClips() {
   clipStore.data.clips = clips;
+  clipStore.data.removed = removedClips;
   clipStore.save();
 }
 
@@ -198,6 +219,7 @@ function sendToPanel(channel, payload) {
 
 function broadcastClips() {
   sendToPanel('clips:updated', allItems());
+  sendToPanel('removed:updated', allRemoved());
   updateTrayMenu();
 }
 
@@ -248,12 +270,19 @@ function normalizeStored(value) {
   };
 }
 
+function normalizeRemoved(value) {
+  return {
+    ...normalizeStored(value),
+    removedAt: Number(value.removedAt) || Date.now(),
+  };
+}
+
 function initStorage() {
   const base = app.getPath('userData');
   mediaDir = path.join(base, 'media');
   fs.mkdirSync(mediaDir, { recursive: true });
 
-  clipStore = new JsonFile(path.join(base, 'clips.json'), { clips: [] });
+  clipStore = new JsonFile(path.join(base, 'clips.json'), { clips: [], removed: [] });
   settingsStore = new JsonFile(path.join(base, 'settings.json'), settings);
   settings = { ...settings, ...settingsStore.data };
   settings.edgeDwellMs = clampEdgeDwell(settings.edgeDwellMs);
@@ -268,9 +297,11 @@ function initStorage() {
 
   const stored = Array.isArray(clipStore.data.clips) ? clipStore.data.clips : [];
   clips = stored.filter(isStoredClip).map(normalizeStored);
+  const storedRemoved = Array.isArray(clipStore.data.removed) ? clipStore.data.removed : [];
+  removedClips = storedRemoved.filter(isStoredClip).map(normalizeRemoved);
 
   // Repair any missing hashes so dedupe keeps working after upgrades.
-  for (const clip of clips) {
+  for (const clip of [...clips, ...removedClips]) {
     if (!clip.hash) {
       clip.hash =
         clip.kind === 'text'
@@ -294,6 +325,22 @@ function pruneClips() {
   for (const clip of dropped) removeMedia(clip.id);
 }
 
+function purgeExpiredRemoved(now) {
+  const kept = [];
+  const expired = [];
+  for (const clip of removedClips) {
+    if (Number(clip.removedAt) + REMOVED_RETENTION_MS <= now) expired.push(clip);
+    else kept.push(clip);
+  }
+  if (!expired.length) return 0;
+  removedClips = kept;
+  for (const clip of expired) removeMedia(clip.id);
+  console.log(
+    `[retention] cleared ${expired.length} clip${expired.length === 1 ? '' : 's'} from recently removed`,
+  );
+  return expired.length;
+}
+
 function purgeInactiveClips(now = Date.now()) {
   const cutoff = now - STALE_CLIP_MS;
   const kept = [];
@@ -303,16 +350,60 @@ function purgeInactiveClips(now = Date.now()) {
     if (!clip.pinned && lastActive <= cutoff) removed.push(clip);
     else kept.push(clip);
   }
-  if (!removed.length) return 0;
+
+  const expiredCount = purgeExpiredRemoved(now);
+  if (!removed.length) {
+    if (expiredCount) {
+      saveClips();
+      broadcastClips();
+    }
+    return 0;
+  }
 
   clips = kept;
-  for (const clip of removed) removeMedia(clip.id);
+  for (const clip of removed) removedClips.unshift({ ...clip, removedAt: now });
   saveClips();
   console.log(
-    `[retention] removed ${removed.length} inactive unpinned clip${removed.length === 1 ? '' : 's'}`,
+    `[retention] moved ${removed.length} inactive unpinned clip${removed.length === 1 ? '' : 's'} to recently removed`,
   );
   broadcastClips();
   return removed.length;
+}
+
+function restoreRemovedEntry(entry, now) {
+  if (entry.kind === 'image' && !fs.existsSync(clipPath(entry.id))) {
+    removeMedia(entry.id);
+    return false;
+  }
+  const clip = { ...entry };
+  delete clip.removedAt;
+  clip.lastUsedAt = now;
+  clip.pinned = false;
+
+  // If the same content was copied again after cleanup, keep that copy and
+  // drop the old duplicate.
+  const duplicate = clips.find((item) => item.hash && item.hash === clip.hash);
+  if (duplicate) {
+    duplicate.lastUsedAt = now;
+    clips = [duplicate, ...clips.filter((item) => item !== duplicate)];
+    if (clip.kind === 'image' && clip.id !== duplicate.id) removeMedia(clip.id);
+  } else {
+    clips.unshift(clip);
+  }
+  pruneClips();
+  return true;
+}
+
+function restoreRemovedClip(id, now = Date.now()) {
+  const empty = { items: allItems(), removed: allRemoved() };
+  if (!idPattern.test(String(id || ''))) return { ok: false, ...empty };
+  const entry = removedClips.find((item) => item.id === id);
+  if (!entry) return { ok: false, ...empty };
+  removedClips = removedClips.filter((item) => item !== entry);
+  const ok = restoreRemovedEntry(entry, now);
+  saveClips();
+  broadcastClips();
+  return { ok, items: allItems(), removed: allRemoved() };
 }
 
 /* ------------------------------------------------------------------ */
@@ -842,10 +933,12 @@ function clearHistory(confirmFirst) {
     if (choice !== 1) return { ok: false, cancelled: true, items: allItems() };
   }
   for (const clip of clips) removeMedia(clip.id);
+  for (const clip of removedClips) removeMedia(clip.id);
   clips = [];
+  removedClips = [];
   saveClips();
   broadcastClips();
-  return { ok: true, items: [] };
+  return { ok: true, items: [], removed: [] };
 }
 
 function quitApp() {
@@ -867,9 +960,13 @@ function registerIpc() {
   ipcMain.handle('state:get', () => ({
     ...statePayload(),
     items: allItems(),
+    removed: allRemoved(),
   }));
 
   ipcMain.handle('clips:list', () => allItems());
+
+  ipcMain.handle('removed:list', () => allRemoved());
+  ipcMain.handle('removed:restore', (_event, id) => restoreRemovedClip(id));
 
   ipcMain.handle('clips:copy', (_event, id) => {
     if (!idPattern.test(String(id || ''))) return { ok: false, items: allItems() };
@@ -948,6 +1045,9 @@ function registerIpc() {
   ipcMain.handle('updates:check', () => checkForUpdates(true));
   ipcMain.handle('updates:download', () => downloadUpdate());
   ipcMain.handle('updates:install', () => installUpdate());
+  ipcMain.handle('updates:clearError', () => clearUpdateError());
+  ipcMain.handle('updates:openDownload', () => openUpdateLink('download'));
+  ipcMain.handle('updates:openRelease', () => openUpdateLink('release'));
 
   ipcMain.on('panel:hide', () => hidePanel('renderer'));
   ipcMain.on('panel:concealed', () => finishHide());
@@ -984,6 +1084,96 @@ function registerShortcuts() {
 /* ------------------------------------------------------------------ */
 /* updates                                                             */
 /* ------------------------------------------------------------------ */
+
+function downloadUrlFor(version) {
+  const clean = String(version || '').replace(/^v/i, '');
+  return clean
+    ? `https://github.com/AadritIND/Clipdeck/releases/download/v${clean}/ClipDeck-Setup-${clean}.exe`
+    : RELEASES_URL;
+}
+
+function cleanReleaseNotes(value) {
+  if (typeof value === 'string') return value.trim();
+  if (Array.isArray(value)) {
+    return value
+      .map((entry) => {
+        if (!entry || typeof entry !== 'object') return typeof entry === 'string' ? entry : '';
+        const note = String(entry.note || '').trim();
+        const version = String(entry.version || '').replace(/^v/i, '');
+        if (!note) return '';
+        return version ? `v${version}\n${note}` : note;
+      })
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  return '';
+}
+
+async function refreshReleaseInfo(force = false) {
+  if (releaseBusy) return;
+  if (!force && releaseFetchedAt && Date.now() - releaseFetchedAt < RELEASE_FETCH_MIN_MS) return;
+  releaseBusy = true;
+  try {
+    const response = await fetch(RELEASES_API, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'ClipDeck',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    const data = await response.json();
+    const version = String((data && data.tag_name) || '').replace(/^v/i, '') || null;
+    const assets = Array.isArray(data && data.assets) ? data.assets : [];
+    const installer = assets.find((asset) =>
+      /^ClipDeck-Setup-.*\.exe$/i.test(String((asset && asset.name) || '')),
+    );
+    releaseFetchedAt = Date.now();
+    setUpdateState({
+      notes: cleanReleaseNotes(data && data.body),
+      notesVersion: version,
+      releaseUrl: (data && data.html_url) || RELEASES_URL,
+      downloadUrl:
+        (installer && installer.browser_download_url) || downloadUrlFor(version),
+    });
+  } catch (error) {
+    console.error(
+      '[updater] could not load the release notes:',
+      error && error.message ? error.message : error,
+    );
+  } finally {
+    releaseBusy = false;
+  }
+}
+
+function clearUpdateError() {
+  if (updateState.status === 'checking' || updateState.status === 'downloading') {
+    return { ...updateState };
+  }
+  const status =
+    updateState.status === 'error' ? (updateState.version ? 'available' : 'idle') : updateState.status;
+  setUpdateState({
+    status,
+    message: '',
+    percent: status === 'available' ? 0 : updateState.percent,
+  });
+  return { ...updateState };
+}
+
+async function openUpdateLink(kind) {
+  const url =
+    kind === 'release'
+      ? updateState.releaseUrl || RELEASES_URL
+      : updateState.downloadUrl ||
+        (updateState.version ? downloadUrlFor(updateState.version) : RELEASES_URL);
+  try {
+    await shell.openExternal(url);
+    return { ok: true, url };
+  } catch (error) {
+    console.error('[updater] could not open the link', error && error.message ? error.message : error);
+    return { ok: false, url };
+  }
+}
 
 function updateTrayItem() {
   if (!app.isPackaged) {
@@ -1044,13 +1234,17 @@ function initUpdater() {
   autoUpdater.logger = console;
 
   autoUpdater.on('update-available', (info) => {
+    const version = info && info.version ? info.version : null;
+    const notes = cleanReleaseNotes(info && info.releaseNotes);
     setUpdateState({
       status: 'available',
-      version: info && info.version ? info.version : null,
+      version,
       percent: 0,
       message: '',
       checkedAt: Date.now(),
+      ...(notes ? { notes, notesVersion: version } : {}),
     });
+    refreshReleaseInfo(true);
     if (manualUpdateCheck) {
       showUpdateBalloon(
         'ClipDeck update available',
@@ -1114,6 +1308,7 @@ function initUpdater() {
 
   updateTimer = setInterval(() => checkForUpdates(false), UPDATE_CHECK_INTERVAL_MS);
   setTimeout(maybeCheckForUpdates, UPDATE_CHECK_DELAY_MS);
+  refreshReleaseInfo();
   updateTrayMenu();
 }
 
@@ -1152,6 +1347,7 @@ async function checkForUpdates(manual = false) {
     updateBusy = false;
   }
 
+  refreshReleaseInfo(Boolean(manual));
   return { ...updateState };
 }
 

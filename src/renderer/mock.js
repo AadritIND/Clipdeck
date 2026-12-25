@@ -164,20 +164,53 @@
     },
   ];
 
+  const removedItems = [
+    {
+      id: 'mock-removed-1',
+      kind: 'text',
+      text: 'Draft notes from Tuesday — moved out by automatic cleanup.',
+      createdAt: now - 9 * 24 * 60 * 60 * 1000,
+      lastUsedAt: now - 5 * 24 * 60 * 60 * 1000,
+      removedAt: now - 2 * 60 * 60 * 1000,
+      pinned: false,
+      chars: 60,
+      bytes: 0,
+      width: 0,
+      height: 0,
+    },
+  ];
+
   let paused = false;
   let launchAtLogin = true;
   let edgeDwellMs = 1600;
+  let checkedAt = Date.now() - 42 * 60 * 1000;
+  const notes =
+    'ClipDeck 1.1.4\n\n• Adds the update center to deck settings.\n• Adds the Removed tab with seven-day Undo for the four-day cleanup.';
 
   const clone = () => JSON.parse(JSON.stringify(items));
+  const cloneRemoved = () => JSON.parse(JSON.stringify(removedItems));
+  const update = () => ({
+    enabled: true,
+    status: 'idle',
+    version: null,
+    percent: 0,
+    message: '',
+    checkedAt,
+    notes,
+    notesVersion: '1.1.4',
+    releaseUrl: 'https://github.com/AadritIND/Clipdeck/releases/latest',
+    downloadUrl: 'https://github.com/AadritIND/Clipdeck/releases/latest',
+  });
   const state = () => ({
     items: clone(),
+    removed: cloneRemoved(),
     paused,
     launchAtLogin,
     edgeDwellMs,
     shortcut: 'Ctrl+Alt+V',
-    version: '1.1.3',
+    version: '1.1.4',
     platform: 'win32',
-    update: { enabled: false, status: 'idle', version: null, percent: 0, message: '' },
+    update: update(),
     electron: false,
   });
 
@@ -185,6 +218,16 @@
     isElectron: false,
     getState: async () => state(),
     list: async () => clone(),
+    getRemoved: async () => cloneRemoved(),
+    restoreRemoved: async (id) => {
+      const index = removedItems.findIndex((entry) => entry.id === id);
+      if (index < 0) return { ok: false, items: clone(), removed: cloneRemoved() };
+      const [entry] = removedItems.splice(index, 1);
+      const restored = { ...entry, lastUsedAt: Date.now() };
+      delete restored.removedAt;
+      items.unshift(restored);
+      return { ok: true, items: clone(), removed: cloneRemoved() };
+    },
     copy: async (id) => {
       const item = items.find((entry) => entry.id === id);
       if (!item) return { ok: false, items: clone() };
@@ -221,12 +264,22 @@
       edgeDwellMs = Math.round(Math.max(0.5, Math.min(5, Number(seconds) || 1.6)) * 1000);
       return state();
     },
+    checkForUpdates: async () => {
+      checkedAt = Date.now();
+      return update();
+    },
+    downloadUpdate: async () => update(),
+    installUpdate: async () => ({ ok: true, ...update() }),
+    clearUpdateError: async () => update(),
+    openDownload: async () => ({ ok: true, url: update().downloadUrl }),
+    openReleaseNotes: async () => ({ ok: true, url: update().releaseUrl }),
     hide: () => window.dispatchEvent(new CustomEvent('clipdeck:mock-hide')),
     concealed: () => {},
     pointer: () => {},
     onReveal: () => () => {},
     onConceal: () => () => {},
     onUpdate: () => () => {},
+    onRemoved: () => () => {},
     onState: () => () => {},
   };
 

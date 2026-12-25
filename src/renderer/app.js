@@ -23,6 +23,7 @@
   const noResults = $('#noResults');
   const noQuery = $('#noQuery');
   const clearFilters = $('#clearFilters');
+  const removedEmpty = $('#removedEmpty');
   const stack = $('#stack');
   const stackScroll = $('#stackScroll');
   const chips = $('#chips');
@@ -45,6 +46,18 @@
   const settingsClose = $('#settingsClose');
   const dwellRange = $('#dwellRange');
   const dwellValue = $('#dwellValue');
+  const settingsVersion = $('#settingsVersion');
+  const updateStatus = $('#updateStatus');
+  const updateChecked = $('#updateChecked');
+  const updateError = $('#updateError');
+  const updateErrorText = $('#updateErrorText');
+  const updateClear = $('#updateClear');
+  const updateCheckNow = $('#updateCheckNow');
+  const updatePrimary = $('#updatePrimary');
+  const updateNotesTitle = $('#updateNotesTitle');
+  const updateNotes = $('#updateNotes');
+  const updateDownloadLink = $('#updateDownloadLink');
+  const updateReleaseLink = $('#updateReleaseLink');
   const toastZone = $('#toastZone');
   const receiptWrap = $('#receiptWrap');
   const receipt = $('#receipt');
@@ -55,10 +68,12 @@
     { id: 'links', label: 'Links' },
     { id: 'images', label: 'Images' },
     { id: 'pinned', label: 'Pinned' },
+    { id: 'removed', label: 'Removed' },
   ];
 
   const state = {
     items: [],
+    removed: [],
     filter: 'all',
     query: '',
     activeId: null,
@@ -67,7 +82,7 @@
     launchAtLogin: false,
     edgeDwellMs: 1600,
     shortcut: 'Ctrl+Alt+V',
-    version: '1.1.3',
+    version: '1.1.4',
     platform: 'win32',
     update: {
       enabled: false,
@@ -75,6 +90,11 @@
       version: null,
       percent: 0,
       message: '',
+      checkedAt: 0,
+      notes: '',
+      notesVersion: null,
+      releaseUrl: '',
+      downloadUrl: '',
     },
     isOpen: false,
     copying: false,
@@ -171,6 +191,7 @@
   }
 
   function visibleItems() {
+    if (state.filter === 'removed') return state.removed.filter(matchesQuery);
     const matching = state.items.filter(matchesQuery);
     if (state.filter === 'pinned') return matching.filter((item) => item.pinned);
     if (state.filter === 'all') return matching;
@@ -178,6 +199,7 @@
   }
 
   function countFor(filterId) {
+    if (filterId === 'removed') return state.removed.filter(matchesQuery).length;
     const list = state.items.filter(matchesQuery);
     if (filterId === 'all') return list.length;
     if (filterId === 'pinned') return list.filter((item) => item.pinned).length;
@@ -257,7 +279,7 @@
      ledger rows
      ------------------------------------------------------------ */
 
-  function clipRow(item, index) {
+  function clipRow(item, index, viewingRemoved) {
     const type = classify(item);
     const row = el('div', 'clip');
     row.dataset.id = item.id;
@@ -294,35 +316,48 @@
 
     row.append(el('span', 'type', type.label.toUpperCase()));
 
-    const age = el('span', 'age', relativeTime(item.createdAt));
-    age.dataset.time = String(item.createdAt);
+    const ageTime = viewingRemoved ? item.removedAt : item.createdAt;
+    const age = el('span', 'age', relativeTime(ageTime));
+    age.dataset.time = String(ageTime);
+    age.title = viewingRemoved ? 'Time since removal' : 'Time added';
     row.append(age);
 
     const actions = el('span', 'actions');
-    const pinButton = el('button', 'mini' + (item.pinned ? ' is-on' : ''));
-    pinButton.type = 'button';
-    pinButton.dataset.act = 'pin';
-    pinButton.title = item.pinned ? 'Unpin' : 'Pin';
-    pinButton.setAttribute('aria-label', pinButton.title);
-    pinButton.append(icon('pin'));
+    if (viewingRemoved) {
+      const undoButton = el('button', 'undo-btn', 'UNDO');
+      undoButton.type = 'button';
+      undoButton.dataset.act = 'restore';
+      undoButton.title = item.removedAt
+        ? `Restore this clip (removed ${relativeTime(item.removedAt)} ago)`
+        : 'Restore this clip';
+      undoButton.setAttribute('aria-label', undoButton.title);
+      actions.append(undoButton);
+    } else {
+      const pinButton = el('button', 'mini' + (item.pinned ? ' is-on' : ''));
+      pinButton.type = 'button';
+      pinButton.dataset.act = 'pin';
+      pinButton.title = item.pinned ? 'Unpin' : 'Pin';
+      pinButton.setAttribute('aria-label', pinButton.title);
+      pinButton.append(icon('pin'));
 
-    const deleteButton = el('button', 'mini');
-    deleteButton.type = 'button';
-    deleteButton.dataset.act = 'delete';
-    deleteButton.title = 'Delete';
-    deleteButton.setAttribute('aria-label', 'Delete clip');
-    deleteButton.append(icon('trash'));
+      const deleteButton = el('button', 'mini');
+      deleteButton.type = 'button';
+      deleteButton.dataset.act = 'delete';
+      deleteButton.title = 'Delete';
+      deleteButton.setAttribute('aria-label', 'Delete clip');
+      deleteButton.append(icon('trash'));
 
-    actions.append(pinButton, deleteButton);
+      actions.append(pinButton, deleteButton);
+    }
     row.append(actions);
 
     return row;
   }
 
-  function renderList(visible, animate) {
+  function renderList(visible, animate, viewingRemoved) {
     stack.dataset.animate = animate ? 'on' : 'off';
     const fragment = document.createDocumentFragment();
-    visible.forEach((item, index) => fragment.append(clipRow(item, index)));
+    visible.forEach((item, index) => fragment.append(clipRow(item, index, viewingRemoved)));
     stack.replaceChildren(fragment);
     if (animate) stackScroll.scrollTop = 0;
   }
@@ -339,7 +374,7 @@
      paper receipt
      ------------------------------------------------------------ */
 
-  function renderReceipt(item, animateSwap) {
+  function renderReceipt(item, animateSwap, viewingRemoved) {
     if (!item) {
       state.receiptId = null;
       receipt.replaceChildren();
@@ -372,8 +407,10 @@
       ),
     );
     meta.append(el('span', 'receipt-sep', '/'));
-    const age = el('span', 'receipt-age', relativeTime(item.createdAt));
-    age.dataset.time = String(item.createdAt);
+    const ageTime = viewingRemoved ? item.removedAt : item.createdAt;
+    const age = el('span', 'receipt-age', relativeTime(ageTime));
+    age.dataset.time = String(ageTime);
+    age.title = viewingRemoved ? 'Time since removal' : 'Time added';
     meta.append(age);
     left.append(meta);
 
@@ -402,33 +439,42 @@
     }
 
     const side = el('div', 'receipt-side');
-    side.append(el('span', 'receipt-stamp', type.label.toUpperCase()));
+    side.append(el('span', 'receipt-stamp', viewingRemoved ? 'REMOVED' : type.label.toUpperCase()));
 
     const actions = el('div', 'receipt-actions');
 
-    const copyButton = el('button', 'copy-btn');
-    copyButton.type = 'button';
-    copyButton.append(icon('copy'), el('span', '', 'COPY'), el('kbd', '', '↵'));
+    if (viewingRemoved) {
+      const restoreButton = el('button', 'copy-btn');
+      restoreButton.type = 'button';
+      restoreButton.title = 'Undo this removal and restore the clip';
+      restoreButton.setAttribute('aria-label', restoreButton.title);
+      restoreButton.append(icon('clock'), el('span', '', 'UNDO'), el('kbd', '', '↵'));
+      restoreButton.addEventListener('click', () => restoreItem(item.id));
+      actions.append(restoreButton);
+    } else {
+      const copyButton = el('button', 'copy-btn');
+      copyButton.type = 'button';
+      copyButton.append(icon('copy'), el('span', '', 'COPY'), el('kbd', '', '↵'));
 
-    const pinButton = el('button', 'paper-btn' + (item.pinned ? ' is-on' : ''));
-    pinButton.type = 'button';
-    pinButton.title = item.pinned ? 'Unpin clip' : 'Pin clip';
-    pinButton.setAttribute('aria-label', pinButton.title);
-    pinButton.append(icon('pin'));
+      const pinButton = el('button', 'paper-btn' + (item.pinned ? ' is-on' : ''));
+      pinButton.type = 'button';
+      pinButton.title = item.pinned ? 'Unpin clip' : 'Pin clip';
+      pinButton.setAttribute('aria-label', pinButton.title);
+      pinButton.append(icon('pin'));
 
-    const deleteButton = el('button', 'paper-btn');
-    deleteButton.type = 'button';
-    deleteButton.title = 'Delete clip';
-    deleteButton.setAttribute('aria-label', 'Delete clip');
-    deleteButton.append(icon('trash'));
+      const deleteButton = el('button', 'paper-btn');
+      deleteButton.type = 'button';
+      deleteButton.title = 'Delete clip';
+      deleteButton.setAttribute('aria-label', 'Delete clip');
+      deleteButton.append(icon('trash'));
 
-    actions.append(copyButton, pinButton, deleteButton);
+      actions.append(copyButton, pinButton, deleteButton);
+      copyButton.addEventListener('click', () => copyItem(item.id));
+      pinButton.addEventListener('click', () => pinItem(item.id));
+      deleteButton.addEventListener('click', () => deleteItem(item.id));
+    }
     side.append(actions);
     receipt.replaceChildren(left, side);
-
-    copyButton.addEventListener('click', () => copyItem(item.id));
-    pinButton.addEventListener('click', () => pinItem(item.id));
-    deleteButton.addEventListener('click', () => deleteItem(item.id));
 
     if (animateSwap && changed) {
       left.animate(
@@ -447,14 +493,18 @@
 
   function renderAll(options) {
     const animate = Boolean(options && options.animate);
-    const total = state.items.length;
+    const viewingRemoved = state.filter === 'removed';
+    const source = viewingRemoved ? state.removed : state.items;
     const visible = visibleItems();
+    const showEmpty = !viewingRemoved && state.items.length === 0;
+    const showRemovedEmpty = viewingRemoved && !state.query.trim() && visible.length === 0;
 
-    empty.hidden = total !== 0;
+    empty.hidden = !showEmpty;
+    if (removedEmpty) removedEmpty.hidden = !showRemovedEmpty;
     syncCounts();
     syncChips();
 
-    if (total === 0) {
+    if (showEmpty) {
       noResults.hidden = true;
       stackScroll.hidden = true;
       receiptWrap.hidden = true;
@@ -466,14 +516,19 @@
     }
 
     if (!visible.length) {
-      noResults.hidden = false;
+      noResults.hidden = showRemovedEmpty;
       stackScroll.hidden = true;
       receiptWrap.hidden = true;
       stack.replaceChildren();
       receipt.replaceChildren();
       state.activeId = null;
       state.receiptId = null;
-      noQuery.textContent = state.query.trim() || filters.find((entry) => entry.id === state.filter).label.toLowerCase();
+      if (!showRemovedEmpty) {
+        const fallback = viewingRemoved
+          ? 'recently removed'
+          : filters.find((entry) => entry.id === state.filter).label.toLowerCase();
+        noQuery.textContent = state.query.trim() || fallback;
+      }
       return;
     }
 
@@ -483,9 +538,9 @@
 
     if (!visible.some((item) => item.id === state.activeId)) state.activeId = visible[0].id;
 
-    renderList(visible, animate);
-    const active = state.items.find((item) => item.id === state.activeId) || visible[0];
-    renderReceipt(active, false);
+    renderList(visible, animate, viewingRemoved);
+    const active = source.find((item) => item.id === state.activeId) || visible[0];
+    renderReceipt(active, false, viewingRemoved);
     requestAnimationFrame(positionTabInk);
   }
 
@@ -573,6 +628,25 @@
     }
   }
 
+  async function restoreItem(id) {
+    if (!id || !apiavailable('restoreRemoved')) return;
+    try {
+      const result = await api.restoreRemoved(id);
+      if (result && Array.isArray(result.items)) state.items = result.items;
+      if (result && Array.isArray(result.removed)) state.removed = result.removed;
+      if (!visibleItems().some((item) => item.id === state.activeId)) {
+        const remaining = visibleItems();
+        state.activeId = remaining.length ? remaining[0].id : null;
+      }
+      renderAll({ animate: false });
+      if (result && result.ok) toast('Clip restored');
+      else toast('That clip could not be restored', 'warn');
+    } catch (error) {
+      console.error('restore failed', error);
+      toast('That clip could not be restored', 'warn');
+    }
+  }
+
   /* ------------------------------------------------------------
      stage
      ------------------------------------------------------------ */
@@ -651,6 +725,7 @@
     const previousStatus = state.update.status;
     state.update = { ...state.update, ...next };
     syncUpdateButton();
+    syncUpdateCenter();
 
     if (state.isOpen && previousStatus !== state.update.status) {
       if (state.update.status === 'available') {
@@ -699,6 +774,101 @@
     }
   }
 
+  function syncUpdateCenter() {
+    if (!settingsVersion) return;
+    const update = state.update || {};
+    const status = update.status || 'idle';
+    const percent = Math.max(0, Math.min(100, Math.round(Number(update.percent) || 0)));
+    const version = update.version ? `v${update.version}` : '';
+
+    settingsVersion.textContent = `v${state.version}`;
+
+    let label = 'Up to date';
+    if (!update.enabled) {
+      label = update.message || 'Update checks are available in the installed app.';
+    } else if (status === 'checking') {
+      label = 'Checking for updates…';
+    } else if (status === 'available') {
+      label = version ? `Version ${version} is available` : 'An update is available';
+    } else if (status === 'downloading') {
+      label = `Downloading update ${percent}%`;
+    } else if (status === 'downloaded') {
+      label = version ? `Version ${version} is ready to install` : 'Update is ready to install';
+    } else if (status === 'error') {
+      label = 'Update failed';
+    } else if (update.checkedAt) {
+      label = 'Up to date';
+    } else {
+      label = 'Not checked yet';
+    }
+    if (updateStatus) updateStatus.textContent = label;
+
+    if (updateChecked) {
+      updateChecked.textContent = update.checkedAt
+        ? `Last check: ${formatCheckedAt(update.checkedAt)}`
+        : 'Last check: Never';
+    }
+
+    const showError = Boolean(
+      update.enabled && update.message && status !== 'checking' && status !== 'downloading',
+    );
+    if (updateError) updateError.hidden = !showError;
+    if (showError && updateErrorText) updateErrorText.textContent = update.message;
+
+    const busy = status === 'checking' || status === 'downloading';
+    if (updateCheckNow) {
+      updateCheckNow.disabled = busy || !update.enabled;
+      updateCheckNow.textContent = status === 'checking' ? 'CHECKING…' : 'CHECK NOW';
+    }
+
+    if (updatePrimary) {
+      const action =
+        status === 'available'
+          ? 'download'
+          : status === 'downloaded'
+            ? 'install'
+            : status === 'downloading'
+              ? 'busy'
+              : '';
+      updatePrimary.hidden = !action;
+      if (action === 'download') {
+        updatePrimary.disabled = false;
+        updatePrimary.textContent = version ? `DOWNLOAD ${version}` : 'DOWNLOAD UPDATE';
+      } else if (action === 'install') {
+        updatePrimary.disabled = false;
+        updatePrimary.textContent = 'RESTART TO UPDATE';
+      } else if (action === 'busy') {
+        updatePrimary.disabled = true;
+        updatePrimary.textContent = `DOWNLOADING ${percent}%`;
+      }
+    }
+
+    const notes = String(update.notes || '').trim();
+    if (updateNotesTitle) {
+      const notesVersion = update.notesVersion ? ` · v${update.notesVersion}` : '';
+      updateNotesTitle.textContent = `RELEASE NOTES${notesVersion}`;
+    }
+    if (updateNotes) {
+      updateNotes.textContent = notes || 'No release notes are available yet. Check for updates to load them.';
+      updateNotes.classList.toggle('is-empty', !notes);
+    }
+  }
+
+  function formatCheckedAt(timestamp) {
+    const then = Number(timestamp) || 0;
+    if (!then) return 'Never';
+    try {
+      return new Date(then).toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return '';
+    }
+  }
+
   function applyState(next) {
     if (!next || typeof next !== 'object') return;
     if (typeof next.paused === 'boolean') state.paused = next.paused;
@@ -720,6 +890,7 @@
     hotkeyText.textContent = state.shortcut || 'TOP EDGE';
     ver.textContent = `v${state.version}${window.__clipdeckMock ? ' · PREVIEW' : ''}`;
     syncDwellControl();
+    syncUpdateCenter();
   }
 
   function syncDwellControl() {
@@ -737,6 +908,7 @@
     settingsBtn.setAttribute('aria-expanded', String(settingsOpen));
     if (settingsOpen) {
       syncDwellControl();
+      syncUpdateCenter();
       if (dwellRange) requestAnimationFrame(() => dwellRange.focus({ preventScroll: true }));
     }
   }
@@ -818,6 +990,80 @@
     }
 
     if (settingsPop) settingsPop.addEventListener('click', (event) => event.stopPropagation());
+
+    if (updateCheckNow) {
+      updateCheckNow.addEventListener('click', async () => {
+        if (!apiavailable('checkForUpdates')) return;
+        try {
+          const next = await api.checkForUpdates();
+          if (next) applyUpdateState(next);
+        } catch (error) {
+          console.error('update check failed', error);
+          applyUpdateState({ status: 'error', message: 'Could not check for updates' });
+        }
+      });
+    }
+
+    if (updatePrimary) {
+      updatePrimary.addEventListener('click', async () => {
+        const status = state.update.status;
+        try {
+          if (status === 'downloaded') {
+            if (apiavailable('installUpdate')) await api.installUpdate();
+            return;
+          }
+          if (status === 'available' && apiavailable('downloadUpdate')) {
+            const next = await api.downloadUpdate();
+            if (next) applyUpdateState(next);
+          }
+        } catch (error) {
+          console.error('update action failed', error);
+          applyUpdateState({ status: 'error', message: 'Could not start the update' });
+        }
+      });
+    }
+
+    if (updateClear) {
+      updateClear.addEventListener('click', async () => {
+        if (!apiavailable('clearUpdateError')) {
+          applyUpdateState({ message: '', status: 'idle' });
+          return;
+        }
+        try {
+          const next = await api.clearUpdateError();
+          if (next) applyUpdateState(next);
+        } catch (error) {
+          console.error('could not clear the update error', error);
+        }
+      });
+    }
+
+    if (updateDownloadLink) {
+      updateDownloadLink.addEventListener('click', async () => {
+        if (!apiavailable('openDownload')) {
+          toast('Download links open in the installed app', 'warn');
+          return;
+        }
+        try {
+          const result = await api.openDownload();
+          if (!result || !result.ok) toast('Could not open the download page', 'warn');
+        } catch {
+          toast('Could not open the download page', 'warn');
+        }
+      });
+    }
+
+    if (updateReleaseLink) {
+      updateReleaseLink.addEventListener('click', async () => {
+        if (!apiavailable('openReleaseNotes')) return;
+        try {
+          const result = await api.openReleaseNotes();
+          if (!result || !result.ok) toast('Could not open the release page', 'warn');
+        } catch {
+          toast('Could not open the release page', 'warn');
+        }
+      });
+    }
 
     if (dwellRange) {
       dwellRange.addEventListener('input', () => {
@@ -939,6 +1185,11 @@
       if (action) {
         if (action.dataset.act === 'pin') pinItem(row.dataset.id);
         else if (action.dataset.act === 'delete') deleteItem(row.dataset.id);
+        else if (action.dataset.act === 'restore') restoreItem(row.dataset.id);
+        return;
+      }
+      if (state.filter === 'removed') {
+        setActive(row.dataset.id, { scroll: false });
         return;
       }
       copyItem(row.dataset.id);
@@ -989,15 +1240,23 @@
         return;
       }
 
+      const viewingRemoved = state.filter === 'removed';
+
       if (event.key === 'Enter' && !onButton) {
         if (state.activeId) {
           event.preventDefault();
-          copyItem(state.activeId);
+          if (viewingRemoved) restoreItem(state.activeId);
+          else copyItem(state.activeId);
         }
         return;
       }
 
-      if ((event.key === 'Delete' || event.key === 'Backspace') && !inSearch && !onButton) {
+      if (
+        !viewingRemoved &&
+        (event.key === 'Delete' || event.key === 'Backspace') &&
+        !inSearch &&
+        !onButton
+      ) {
         if (state.activeId) {
           event.preventDefault();
           deleteItem(state.activeId);
@@ -1005,7 +1264,7 @@
         return;
       }
 
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+      if (!viewingRemoved && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
         event.preventDefault();
         if (state.activeId) pinItem(state.activeId);
         return;
@@ -1016,7 +1275,8 @@
         const target = visible[Number(event.key) - 1];
         if (target) {
           event.preventDefault();
-          copyItem(target.id);
+          if (viewingRemoved) restoreItem(target.id);
+          else copyItem(target.id);
         }
         return;
       }
@@ -1045,6 +1305,14 @@
         pulseLive();
       });
     }
+    if (apiavailable('onRemoved')) {
+      api.onRemoved((list) => {
+        if (!Array.isArray(list)) return;
+        state.removed = list;
+        if (state.filter === 'removed') renderAll({ animate: false });
+        else syncChips();
+      });
+    }
     if (apiavailable('onState')) api.onState((next) => applyState(next));
     if (apiavailable('onUpdateState')) api.onUpdateState((next) => applyUpdateState(next));
 
@@ -1071,6 +1339,7 @@
       const initial = await api.getState();
       applyState(initial);
       state.items = Array.isArray(initial.items) ? initial.items : [];
+      state.removed = Array.isArray(initial.removed) ? initial.removed : [];
       state.activeId = state.items[0] ? state.items[0].id : null;
       renderAll({ animate: true });
       if (!api.isElectron) {

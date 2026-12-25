@@ -73,6 +73,33 @@
             <input class="settings-range" id="dwellRange" type="range" min="0.5" max="5" step="0.1" value="1.6" />
             <span class="settings-hint">How long the pointer rests on the top edge before the deck drops. The shortcut opens instantly.</span>
           </label>
+
+          <div class="settings-divider" aria-hidden="true"></div>
+
+          <section class="update-center" aria-label="Update center">
+            <div class="settings-row">
+              <span class="settings-name">UPDATE CENTER</span>
+              <span class="update-version" id="settingsVersion">v1.1.4</span>
+            </div>
+            <p class="update-status" id="updateStatus">Up to date</p>
+            <p class="update-checked" id="updateChecked">Last check: Never</p>
+            <p class="update-error" id="updateError" hidden>
+              <span class="update-error-text" id="updateErrorText"></span>
+              <button class="update-clear" id="updateClear" type="button">CLEAR</button>
+            </p>
+            <div class="update-actions">
+              <button class="update-action" id="updateCheckNow" type="button">CHECK NOW</button>
+              <button class="update-action is-primary" id="updatePrimary" type="button" hidden>DOWNLOAD</button>
+            </div>
+            <div class="update-notes-wrap">
+              <span class="settings-name" id="updateNotesTitle">RELEASE NOTES</span>
+              <p class="update-notes" id="updateNotes">Check for updates to load the release notes.</p>
+            </div>
+            <div class="update-links">
+              <button class="update-link" id="updateDownloadLink" type="button">DOWNLOAD INSTALLER</button>
+              <button class="update-link" id="updateReleaseLink" type="button">RELEASE PAGE</button>
+            </div>
+          </section>
         </div>
 
         <nav class="tabbar">
@@ -106,6 +133,12 @@
               <p>Nothing indexed under “<span id="noQuery"></span>”</p>
               <button class="text-btn" id="clearFilters" type="button">CLEAR FILTERS</button>
             </div>
+
+            <div class="no-results" id="removedEmpty" hidden>
+              <span class="no-results-kicker">RECENTLY REMOVED</span>
+              <p>No clips were removed in the last 7 days.</p>
+              <span class="removed-hint">Unpinned clips unused for 4 days move here. You can restore them for 7 days.</span>
+            </div>
           </section>
 
           <section class="receipt-wrap" id="receiptWrap">
@@ -129,7 +162,7 @@
               <span class="box" aria-hidden="true"></span>
               <span id="loginLabel">START WITH WINDOWS</span>
             </button>
-            <span class="ver" id="ver">v1.1.3</span>
+            <span class="ver" id="ver">v1.1.4</span>
           </div>
         </footer>
 
