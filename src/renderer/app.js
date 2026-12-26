@@ -46,6 +46,11 @@
   const settingsClose = $('#settingsClose');
   const dwellRange = $('#dwellRange');
   const dwellValue = $('#dwellValue');
+  const privacyModeGroup = $('#passwordModeGroup');
+  const privacyModeValue = $('#privacyModeValue');
+  const excludeInput = $('#excludeInput');
+  const excludeAdd = $('#excludeAdd');
+  const excludeList = $('#excludeList');
   const settingsVersion = $('#settingsVersion');
   const updateStatus = $('#updateStatus');
   const updateChecked = $('#updateChecked');
@@ -81,8 +86,10 @@
     paused: false,
     launchAtLogin: false,
     edgeDwellMs: 1600,
+    passwordMode: 'mark',
+    excludedApps: [],
     shortcut: 'Ctrl+Alt+V',
-    version: '1.1.4',
+    version: '1.1.5',
     platform: 'win32',
     update: {
       enabled: false,
@@ -314,7 +321,14 @@
     content.title = item.kind === 'image' ? 'Image clip' : (item.text || '').slice(0, 400);
     row.append(content);
 
-    row.append(el('span', 'type', type.label.toUpperCase()));
+    const typeTag = el(
+      'span',
+      'type' + (item.sensitive ? ' is-sensitive' : ''),
+      item.sensitive ? 'SENSITIVE' : type.label.toUpperCase(),
+    );
+    if (item.sensitive) typeTag.title = 'Password-like text — marked sensitive';
+    if (item.sensitive) row.classList.add('is-sensitive');
+    row.append(typeTag);
 
     const ageTime = viewingRemoved ? item.removedAt : item.createdAt;
     const age = el('span', 'age', relativeTime(ageTime));
@@ -394,6 +408,10 @@
     meta.append(el('span', 'receipt-no', `NO. ${index >= 0 ? String(index + 1).padStart(2, '0') : '--'}`));
     meta.append(el('span', 'receipt-sep', '/'));
     meta.append(el('span', '', type.label.toUpperCase()));
+    if (item.sensitive && !viewingRemoved) {
+      meta.append(el('span', 'receipt-sep', '/'));
+      meta.append(el('span', 'receipt-sensitive', 'SENSITIVE'));
+    }
     meta.append(el('span', 'receipt-sep', '/'));
     meta.append(
       el(
@@ -439,7 +457,13 @@
     }
 
     const side = el('div', 'receipt-side');
-    side.append(el('span', 'receipt-stamp', viewingRemoved ? 'REMOVED' : type.label.toUpperCase()));
+    side.append(
+      el(
+        'span',
+        'receipt-stamp',
+        viewingRemoved ? 'REMOVED' : item.sensitive ? 'SENSITIVE' : type.label.toUpperCase(),
+      ),
+    );
 
     const actions = el('div', 'receipt-actions');
 
@@ -874,6 +898,8 @@
     if (typeof next.paused === 'boolean') state.paused = next.paused;
     if (typeof next.launchAtLogin === 'boolean') state.launchAtLogin = next.launchAtLogin;
     if (Number.isFinite(Number(next.edgeDwellMs))) state.edgeDwellMs = Number(next.edgeDwellMs);
+    if (typeof next.passwordMode === 'string') state.passwordMode = next.passwordMode;
+    if (Array.isArray(next.excludedApps)) state.excludedApps = next.excludedApps.slice();
     if (typeof next.shortcut === 'string' && next.shortcut) state.shortcut = next.shortcut;
     if (typeof next.version === 'string' && next.version) state.version = next.version;
     if (typeof next.platform === 'string') state.platform = next.platform;
@@ -890,7 +916,83 @@
     hotkeyText.textContent = state.shortcut || 'TOP EDGE';
     ver.textContent = `v${state.version}${window.__clipdeckMock ? ' · PREVIEW' : ''}`;
     syncDwellControl();
+    syncPrivacyControls();
     syncUpdateCenter();
+  }
+
+  function syncPrivacyControls() {
+    if (privacyModeGroup) {
+      const mode = state.passwordMode || 'mark';
+      for (const button of privacyModeGroup.querySelectorAll('[data-mode]')) {
+        const on = button.dataset.mode === mode;
+        button.classList.toggle('is-on', on);
+        button.setAttribute('aria-checked', String(on));
+      }
+      if (privacyModeValue) {
+        privacyModeValue.textContent = mode === 'clear' ? 'Auto-clear' : mode === 'off' ? 'Off' : 'Mark';
+      }
+    }
+    if (!excludeList) return;
+    const apps = Array.isArray(state.excludedApps) ? state.excludedApps : [];
+    if (!apps.length) {
+      excludeList.replaceChildren(el('li', 'exclude-empty', 'No excluded apps.'));
+      return;
+    }
+    const rows = apps.map((app) => {
+      const item = el('li', 'exclude-item');
+      item.append(el('span', 'exclude-name', app));
+      const remove = el('button', 'exclude-remove', '×');
+      remove.type = 'button';
+      remove.dataset.app = app;
+      remove.title = `Stop excluding ${app}`;
+      remove.setAttribute('aria-label', remove.title);
+      item.append(remove);
+      return item;
+    });
+    excludeList.replaceChildren(...rows);
+  }
+
+  function normalizeAppInput(value) {
+    let name = String(value || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^.*[\\/]/, '');
+    if (name.endsWith('.exe')) name = name.slice(0, -4);
+    name = name.trim();
+    return /^[a-z0-9._ -]{1,80}$/.test(name) ? name : '';
+  }
+
+  async function changePasswordMode(mode) {
+    if (!apiavailable('setPasswordMode')) {
+      state.passwordMode = mode;
+      syncPrivacyControls();
+      return;
+    }
+    try {
+      const result = await api.setPasswordMode(mode);
+      if (result) applyState(result);
+      const label = mode === 'clear' ? 'Auto-clear' : mode === 'off' ? 'Off' : 'Mark';
+      toast(`Password-like clips: ${label}`);
+    } catch (error) {
+      console.error('could not save the privacy mode', error);
+      toast('Could not save the privacy setting', 'warn');
+    }
+  }
+
+  async function changeExcludedApps(apps) {
+    if (!apiavailable('setExcludedApps')) {
+      state.excludedApps = apps.slice();
+      syncPrivacyControls();
+      return;
+    }
+    try {
+      const result = await api.setExcludedApps(apps);
+      if (result) applyState(result);
+    } catch (error) {
+      console.error('could not save excluded apps', error);
+      toast('Could not save the excluded apps', 'warn');
+      syncPrivacyControls();
+    }
   }
 
   function syncDwellControl() {
@@ -908,6 +1010,7 @@
     settingsBtn.setAttribute('aria-expanded', String(settingsOpen));
     if (settingsOpen) {
       syncDwellControl();
+      syncPrivacyControls();
       syncUpdateCenter();
       if (dwellRange) requestAnimationFrame(() => dwellRange.focus({ preventScroll: true }));
     }
@@ -1084,6 +1187,57 @@
       });
     }
 
+    if (privacyModeGroup) {
+      privacyModeGroup.addEventListener('click', (event) => {
+        if (!(event.target instanceof Element)) return;
+        const button = event.target.closest('[data-mode]');
+        if (!button) return;
+        const mode = button.dataset.mode;
+        if (!mode || mode === state.passwordMode) return;
+        changePasswordMode(mode);
+      });
+    }
+
+    if (excludeAdd && excludeInput) {
+      const submitExcludedApp = () => {
+        const name = normalizeAppInput(excludeInput.value);
+        if (!name) {
+          toast('Use a process name, like KeePassXC.exe', 'warn');
+          return;
+        }
+        if (state.excludedApps.includes(name)) {
+          toast(`${name} is already excluded`, 'warn');
+          excludeInput.value = '';
+          return;
+        }
+        excludeInput.value = '';
+        changeExcludedApps([...state.excludedApps, name]).then(() => {
+          toast(`Excluded ${name}`);
+        });
+      };
+      excludeAdd.addEventListener('click', submitExcludedApp);
+      excludeInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          event.stopPropagation();
+          submitExcludedApp();
+        }
+      });
+    }
+
+    if (excludeList) {
+      excludeList.addEventListener('click', (event) => {
+        if (!(event.target instanceof Element)) return;
+        const button = event.target.closest('.exclude-remove');
+        if (!button) return;
+        const app = button.dataset.app;
+        if (!app) return;
+        changeExcludedApps(state.excludedApps.filter((entry) => entry !== app)).then(() => {
+          toast(`Stopped excluding ${app}`);
+        });
+      });
+    }
+
     document.addEventListener('click', (event) => {
       if (!settingsOpen) return;
       if (
@@ -1216,6 +1370,8 @@
         event.preventDefault();
         return;
       }
+      const inField = event.target instanceof Element && Boolean(event.target.closest('input, textarea'));
+      if (inField && event.target !== search) return;
       const inSearch = document.activeElement === search;
       const onButton = event.target instanceof Element && Boolean(event.target.closest('button'));
 

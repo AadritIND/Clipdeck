@@ -76,10 +76,38 @@
 
           <div class="settings-divider" aria-hidden="true"></div>
 
+          <section class="privacy-section" aria-label="Privacy">
+            <div class="settings-row">
+              <span class="settings-name">PRIVACY</span>
+              <span class="settings-value" id="privacyModeValue">Mark</span>
+            </div>
+            <div class="settings-field">
+              <span class="settings-name">PASSWORD-LIKE CLIPS</span>
+              <div class="mode-group" id="passwordModeGroup" role="radiogroup" aria-label="Password-like clips">
+                <button class="mode-btn is-on" type="button" role="radio" data-mode="mark" aria-checked="true">MARK</button>
+                <button class="mode-btn" type="button" role="radio" data-mode="clear" aria-checked="false">AUTO-CLEAR</button>
+                <button class="mode-btn" type="button" role="radio" data-mode="off" aria-checked="false">OFF</button>
+              </div>
+              <span class="settings-hint">Mark adds a SENSITIVE tag to password-like text. Auto-clear does not save it. Only new copies are checked.</span>
+            </div>
+            <div class="settings-field">
+              <span class="settings-name">EXCLUDED APPS</span>
+              <div class="exclude-add">
+                <input class="exclude-input" id="excludeInput" type="text" placeholder="KeePassXC.exe" spellcheck="false" autocomplete="off" maxlength="80" aria-label="App process name to exclude" />
+                <button class="update-action" id="excludeAdd" type="button">ADD</button>
+              </div>
+              <span class="settings-hint">Copies made in these apps are not saved. Use the process name, like KeePassXC.exe.</span>
+              <ul class="exclude-list" id="excludeList"></ul>
+            </div>
+            <span class="settings-hint">Windows flags that mark content as not for history are always honored.</span>
+          </section>
+
+          <div class="settings-divider" aria-hidden="true"></div>
+
           <section class="update-center" aria-label="Update center">
             <div class="settings-row">
               <span class="settings-name">UPDATE CENTER</span>
-              <span class="update-version" id="settingsVersion">v1.1.4</span>
+              <span class="update-version" id="settingsVersion">v1.1.5</span>
             </div>
             <p class="update-status" id="updateStatus">Up to date</p>
             <p class="update-checked" id="updateChecked">Last check: Never</p>
@@ -162,7 +190,7 @@
               <span class="box" aria-hidden="true"></span>
               <span id="loginLabel">START WITH WINDOWS</span>
             </button>
-            <span class="ver" id="ver">v1.1.4</span>
+            <span class="ver" id="ver">v1.1.5</span>
           </div>
         </footer>
 

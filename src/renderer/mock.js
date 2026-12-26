@@ -65,6 +65,19 @@
 
   const items = [
     {
+      id: 'mock-9',
+      kind: 'text',
+      text: 'S3cure!Passw0rd-2026',
+      createdAt: now - 18 * 1000,
+      lastUsedAt: now - 18 * 1000,
+      pinned: false,
+      chars: 19,
+      bytes: 0,
+      width: 0,
+      height: 0,
+      sensitive: true,
+    },
+    {
       id: 'mock-1',
       kind: 'text',
       text: 'Make the next thing feel inevitable.',
@@ -183,9 +196,11 @@
   let paused = false;
   let launchAtLogin = true;
   let edgeDwellMs = 1600;
+  let passwordMode = 'mark';
+  let excludedApps = [];
   let checkedAt = Date.now() - 42 * 60 * 1000;
   const notes =
-    'ClipDeck 1.1.4\n\n• Adds the update center to deck settings.\n• Adds the Removed tab with seven-day Undo for the four-day cleanup.';
+    'ClipDeck 1.1.5\n\n• Adds sensitive clipboard protection: honors Windows no-history flags, lets you exclude apps, and marks or auto-clears password-like clips.';
 
   const clone = () => JSON.parse(JSON.stringify(items));
   const cloneRemoved = () => JSON.parse(JSON.stringify(removedItems));
@@ -197,7 +212,7 @@
     message: '',
     checkedAt,
     notes,
-    notesVersion: '1.1.4',
+    notesVersion: '1.1.5',
     releaseUrl: 'https://github.com/AadritIND/Clipdeck/releases/latest',
     downloadUrl: 'https://github.com/AadritIND/Clipdeck/releases/latest',
   });
@@ -207,8 +222,10 @@
     paused,
     launchAtLogin,
     edgeDwellMs,
+    passwordMode,
+    excludedApps: excludedApps.slice(),
     shortcut: 'Ctrl+Alt+V',
-    version: '1.1.4',
+    version: '1.1.5',
     platform: 'win32',
     update: update(),
     electron: false,
@@ -264,6 +281,25 @@
       edgeDwellMs = Math.round(Math.max(0.5, Math.min(5, Number(seconds) || 1.6)) * 1000);
       return state();
     },
+    setPasswordMode: async (mode) => {
+      passwordMode = ['mark', 'clear', 'off'].includes(mode) ? mode : 'mark';
+      return state();
+    },
+    setExcludedApps: async (apps) => {
+      excludedApps = Array.isArray(apps)
+        ? apps
+            .map((entry) =>
+              String(entry || '')
+                .trim()
+                .toLowerCase()
+                .replace(/^.*[\\/]/, '')
+                .replace(/\.exe$/, ''),
+            )
+            .filter((entry) => /^[a-z0-9._ -]{1,80}$/.test(entry))
+            .slice(0, 100)
+        : [];
+      return state();
+    },
     checkForUpdates: async () => {
       checkedAt = Date.now();
       return update();
@@ -281,6 +317,7 @@
     onUpdate: () => () => {},
     onRemoved: () => () => {},
     onState: () => () => {},
+    onUpdateState: () => () => {},
   };
 
   window.__clipdeckMock = true;

@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const {
   app,
   BrowserWindow,
@@ -53,6 +53,9 @@ const UPDATE_REVEAL_INTERVAL_MS = 30 * 60 * 1000;
 const RELEASES_API = 'https://api.github.com/repos/AadritIND/Clipdeck/releases/latest';
 const RELEASES_URL = 'https://github.com/AadritIND/Clipdeck/releases/latest';
 const RELEASE_FETCH_MIN_MS = 10 * 60 * 1000;
+const PASSWORD_MODES = ['mark', 'clear', 'off'];
+const CLIP_GUARD_READY_TIMEOUT_MS = 4000;
+const CLIP_GUARD_RESTART_MS = 1500;
 
 // The renderer loads local files and image thumbnails through this scheme.
 protocol.registerSchemesAsPrivileged([
@@ -88,6 +91,8 @@ let settings = {
   seenWelcome: false,
   edgeDwellMs: DEFAULT_EDGE_DWELL_MS,
   historyLimit: MAX_CLIPS,
+  passwordMode: 'mark',
+  excludedApps: [],
 };
 
 let isReady = false;
@@ -127,6 +132,21 @@ let updateState = {
   downloadUrl: '',
 };
 
+let clipGuard = null;
+let clipGuardState = 'starting';
+// Capture waits for the Windows guard on the first start so content that is
+// already on the clipboard with a no-history flag is never saved.
+let clipGuardFirstSettled = process.platform !== 'win32';
+let clipGuardRestartTimer = null;
+let clipMeta = {
+  seq: 0,
+  app: '',
+  exclude: false,
+  viewerIgnore: false,
+  canInclude: 2,
+  flagsOk: true,
+};
+
 const launchedHidden = process.argv.includes('--hidden') || process.argv.includes('--silent');
 const idPattern = /^[a-zA-Z0-9-]{6,64}$/;
 
@@ -140,6 +160,65 @@ function hashOf(value) {
 
 function newId() {
   return crypto.randomUUID();
+}
+
+function normalizePasswordMode(value) {
+  return PASSWORD_MODES.includes(value) ? value : 'mark';
+}
+
+function normalizeAppName(value) {
+  let name = String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^.*[\\/]/, '');
+  if (name.endsWith('.exe')) name = name.slice(0, -4);
+  if (!/^[a-z0-9._ -]{1,80}$/.test(name)) return '';
+  return name.trim();
+}
+
+function normalizeAppList(value) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  const list = [];
+  for (const entry of value) {
+    const name = normalizeAppName(entry);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    list.push(name);
+    if (list.length >= 100) break;
+  }
+  return list;
+}
+
+// Heuristic for password-like text: a single token with mixed character
+// classes, a known secret prefix, or a key=value secret assignment.
+// Only new copies are checked; stored clips are never changed.
+function looksLikePassword(text) {
+  const value = String(text || '').trim();
+  if (value.length < 8 || value.length > 256) return false;
+  if (/^(sk-|pk-|rk-|ghp_|gho_|ghs_|ghu_|github_pat_|xox[baprs]-|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{8,}\.|glpat-|npm_|pypi-)/.test(value)) return true;
+  if (/^(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|auth[_-]?token|client[_-]?secret)\s*[:=]\s*\S{4,}$/i.test(value)) return true;
+  if (/\s/.test(value)) return false;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return false;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return false;
+  // File paths are common copies, not passwords.
+  if (/^[A-Za-z]:[\\/]/.test(value) || value.includes('\\') || /^\.\.?\//.test(value) || value.startsWith('/')) {
+    return false;
+  }
+  if (value.length < 10) return false;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) return false;
+  if (/^[0-9a-f]{32,}$/i.test(value)) return true;
+  if (!/^[A-Za-z0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]{10,128}$/.test(value)) return false;
+  const lower = /[a-z]/.test(value);
+  const upper = /[A-Z]/.test(value);
+  const digit = /[0-9]/.test(value);
+  // A hyphen or underscore alone does not make a token password-like, so
+  // slugs such as "invoice-2026-0001" stay normal text.
+  const strongSymbol = /[^A-Za-z0-9_-]/.test(value);
+  if (upper && lower && digit) return true;
+  if (upper && lower && strongSymbol) return true;
+  if ((lower || upper) && digit && strongSymbol) return true;
+  return false;
 }
 
 function clampEdgeDwell(value) {
@@ -185,6 +264,7 @@ function publicClip(clip) {
     bytes: clip.bytes || 0,
     width: clip.width || 0,
     height: clip.height || 0,
+    sensitive: Boolean(clip.sensitive),
   };
 }
 
@@ -229,6 +309,8 @@ function statePayload() {
     launchAtLogin: isLaunchAtLogin(),
     edgeDwellMs: clampEdgeDwell(settings.edgeDwellMs),
     shortcut: activeShortcut,
+    passwordMode: settings.passwordMode,
+    excludedApps: [...settings.excludedApps],
     version: app.getVersion(),
     platform: process.platform,
     electron: true,
@@ -255,7 +337,7 @@ function isStoredClip(value) {
 }
 
 function normalizeStored(value) {
-  return {
+  const clip = {
     id: value.id,
     kind: value.kind,
     text: value.kind === 'text' ? value.text : '',
@@ -268,6 +350,9 @@ function normalizeStored(value) {
     width: Number(value.width) || 0,
     height: Number(value.height) || 0,
   };
+  // Only marked clips carry the flag, so existing saved clips stay unchanged.
+  if (value.sensitive) clip.sensitive = true;
+  return clip;
 }
 
 function normalizeRemoved(value) {
@@ -286,6 +371,8 @@ function initStorage() {
   settingsStore = new JsonFile(path.join(base, 'settings.json'), settings);
   settings = { ...settings, ...settingsStore.data };
   settings.edgeDwellMs = clampEdgeDwell(settings.edgeDwellMs);
+  settings.passwordMode = normalizePasswordMode(settings.passwordMode);
+  settings.excludedApps = normalizeAppList(settings.excludedApps);
 
   // One-time repair: v1's dev-mode login item could vanish across restarts.
   // Re-arm startup once, then respect whatever the user chooses afterwards.
@@ -345,14 +432,21 @@ function purgeInactiveClips(now = Date.now()) {
   const cutoff = now - STALE_CLIP_MS;
   const kept = [];
   const removed = [];
+  const cleared = [];
   for (const clip of clips) {
     const lastActive = Math.max(Number(clip.lastUsedAt) || 0, Number(clip.createdAt) || 0) || now;
-    if (!clip.pinned && lastActive <= cutoff) removed.push(clip);
-    else kept.push(clip);
+    if (!clip.pinned && lastActive <= cutoff) {
+      // Marked sensitive clips are deleted for good instead of entering the
+      // seven-day Removed tab.
+      if (clip.sensitive) cleared.push(clip);
+      else removed.push(clip);
+    } else kept.push(clip);
   }
 
+  for (const clip of cleared) removeMedia(clip.id);
+
   const expiredCount = purgeExpiredRemoved(now);
-  if (!removed.length) {
+  if (!removed.length && !cleared.length) {
     if (expiredCount) {
       saveClips();
       broadcastClips();
@@ -363,11 +457,18 @@ function purgeInactiveClips(now = Date.now()) {
   clips = kept;
   for (const clip of removed) removedClips.unshift({ ...clip, removedAt: now });
   saveClips();
-  console.log(
-    `[retention] moved ${removed.length} inactive unpinned clip${removed.length === 1 ? '' : 's'} to recently removed`,
-  );
+  if (cleared.length) {
+    console.log(
+      `[retention] cleared ${cleared.length} marked sensitive clip${cleared.length === 1 ? '' : 's'} for good`,
+    );
+  }
+  if (removed.length) {
+    console.log(
+      `[retention] moved ${removed.length} inactive unpinned clip${removed.length === 1 ? '' : 's'} to recently removed`,
+    );
+  }
   broadcastClips();
-  return removed.length;
+  return removed.length + cleared.length;
 }
 
 function restoreRemovedEntry(entry, now) {
@@ -407,6 +508,162 @@ function restoreRemovedClip(id, now = Date.now()) {
 }
 
 /* ------------------------------------------------------------------ */
+/* clipboard guard (Windows)                                           */
+/* ------------------------------------------------------------------ */
+
+function handleClipGuardLine(line) {
+  let meta;
+  try {
+    meta = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (!meta || typeof meta !== 'object') return;
+  clipMeta = {
+    seq: Number(meta.seq) || 0,
+    app: normalizeAppName(meta.app || ''),
+    exclude: Boolean(meta.exclude),
+    viewerIgnore: Boolean(meta.viewerIgnore),
+    canInclude: Number.isFinite(Number(meta.canInclude)) ? Number(meta.canInclude) : 2,
+    flagsOk: meta.flagsOk !== false,
+  };
+  if (!clipGuardFirstSettled) {
+    clipGuardFirstSettled = true;
+    console.log('[privacy] clipboard guard ready');
+  }
+}
+
+function startClipGuard() {
+  if (process.platform !== 'win32' || isQuitting) return;
+  let script = '';
+  try {
+    script = fs.readFileSync(path.join(__dirname, 'clip-guard.ps1'), 'utf8');
+  } catch (error) {
+    console.error('[privacy] clipboard guard script is missing', error.message);
+    clipGuardState = 'unavailable';
+    clipGuardFirstSettled = true;
+    return;
+  }
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  let child;
+  try {
+    child = spawn(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-EncodedCommand',
+        encoded,
+      ],
+      {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, CLIPDECK_GUARD_PARENT: String(process.pid) },
+      },
+    );
+  } catch (error) {
+    console.error('[privacy] could not start the clipboard guard', error.message);
+    clipGuardState = 'unavailable';
+    clipGuardFirstSettled = true;
+    return;
+  }
+
+  clipGuard = child;
+  clipGuardState = 'starting';
+  clipMeta = { seq: 0, app: '', exclude: false, viewerIgnore: false, canInclude: 2, flagsOk: true };
+
+  const settle = setTimeout(() => {
+    if (clipGuard !== child || clipGuardState !== 'starting') return;
+    clipGuardState = 'unavailable';
+    if (!clipGuardFirstSettled) {
+      clipGuardFirstSettled = true;
+      console.warn(
+        '[privacy] clipboard guard did not start; Windows clipboard flags and excluded apps are not checked',
+      );
+    }
+  }, CLIP_GUARD_READY_TIMEOUT_MS);
+
+  let buffer = '';
+  let errBuffer = '';
+  if (child.stdout) {
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      let index;
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        if (line) handleClipGuardLine(line);
+      }
+      if (buffer.length > 8192) buffer = '';
+    });
+  }
+  if (child.stderr) {
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => {
+      errBuffer = (errBuffer + chunk).slice(-2000);
+    });
+  }
+
+  child.on('error', (error) => {
+    clearTimeout(settle);
+    console.error('[privacy] clipboard guard failed:', error && error.message ? error.message : error);
+    if (clipGuard !== child) return;
+    clipGuard = null;
+    clipGuardState = 'unavailable';
+    clipGuardFirstSettled = true;
+  });
+
+  child.on('exit', (code) => {
+    clearTimeout(settle);
+    if (clipGuard !== child) return;
+    clipGuard = null;
+    if (isQuitting) return;
+    if (clipGuardState === 'starting') {
+      clipGuardState = 'unavailable';
+      if (!clipGuardFirstSettled) clipGuardFirstSettled = true;
+    }
+    if (errBuffer.trim()) {
+      console.warn('[privacy] clipboard guard output:', errBuffer.trim().split(/\r?\n/).slice(-2).join(' | '));
+    }
+    console.warn(`[privacy] clipboard guard stopped (${code}); restarting`);
+    clipMeta = { seq: 0, app: '', exclude: false, viewerIgnore: false, canInclude: 2, flagsOk: true };
+    clipGuardState = 'starting';
+    clearTimeout(clipGuardRestartTimer);
+    clipGuardRestartTimer = setTimeout(() => {
+      if (!isQuitting) startClipGuard();
+    }, CLIP_GUARD_RESTART_MS);
+  });
+}
+
+function stopClipGuard() {
+  clearTimeout(clipGuardRestartTimer);
+  if (clipGuard) {
+    try {
+      clipGuard.kill();
+    } catch {
+      /* already gone */
+    }
+    clipGuard = null;
+  }
+}
+
+function clipboardSkipReason() {
+  if (!clipMeta.flagsOk) return 'the Windows clipboard flags could not be read';
+  if (clipMeta.exclude || clipMeta.viewerIgnore || clipMeta.canInclude === 0 || clipMeta.canInclude === -1) {
+    return 'the source app marked it not for history';
+  }
+  if (clipMeta.app && settings.excludedApps.includes(clipMeta.app)) {
+    return `excluded app (${clipMeta.app})`;
+  }
+  return '';
+}
+
+/* ------------------------------------------------------------------ */
 /* clipboard capture                                                   */
 /* ------------------------------------------------------------------ */
 
@@ -420,14 +677,22 @@ function bumpExisting(clip, now) {
 
 function captureText(text, hash) {
   if (text.length > MAX_TEXT) return;
+  let sensitive = false;
+  if (settings.passwordMode !== 'off' && looksLikePassword(text)) {
+    if (settings.passwordMode === 'clear') {
+      console.log('[privacy] skipped password-like text (auto-clear is on)');
+      return;
+    }
+    sensitive = true;
+  }
   const now = Date.now();
-  console.log(`[clipboard] text captured (${text.length} chars)`);
+  console.log(`[clipboard] text captured (${text.length} chars)${sensitive ? ' · marked sensitive' : ''}`);
   const existing = clips.find((clip) => clip.hash === hash);
   if (existing) {
     bumpExisting(existing, now);
     return;
   }
-  clips.unshift({
+  const clip = {
     id: newId(),
     kind: 'text',
     text,
@@ -436,7 +701,9 @@ function captureText(text, hash) {
     lastUsedAt: now,
     pinned: false,
     chars: text.length,
-  });
+  };
+  if (sensitive) clip.sensitive = true;
+  clips.unshift(clip);
   pruneClips();
   saveClips();
   broadcastClips();
@@ -485,6 +752,7 @@ function captureImage(image, hash) {
 
 function pollClipboard() {
   if (pollBusy || settings.paused) return;
+  if (!clipGuardFirstSettled) return;
   if (!isReady) {
     if (!readyWarned) {
       readyWarned = true;
@@ -504,6 +772,11 @@ function pollClipboard() {
       if (hash !== lastTextHash) {
         lastTextHash = hash;
         lastImageHash = '';
+        const reason = clipboardSkipReason();
+        if (reason) {
+          console.log(`[privacy] skipped clipboard capture: ${reason}`);
+          return;
+        }
         captureText(text, hash);
       }
       return;
@@ -520,6 +793,11 @@ function pollClipboard() {
     if (hash !== lastImageHash) {
       lastImageHash = hash;
       lastTextHash = '';
+      const reason = clipboardSkipReason();
+      if (reason) {
+        console.log(`[privacy] skipped clipboard capture: ${reason}`);
+        return;
+      }
       captureImage(image, hash);
     }
   } catch (error) {
@@ -943,6 +1221,7 @@ function clearHistory(confirmFirst) {
 
 function quitApp() {
   isQuitting = true;
+  stopClipGuard();
   clearInterval(pollTimer);
   clearInterval(retentionTimer);
   clearInterval(edgeTimer);
@@ -1036,6 +1315,20 @@ function registerIpc() {
 
   ipcMain.handle('settings:edgeDwell', (_event, seconds) => {
     settings.edgeDwellMs = clampEdgeDwell(Number(seconds) * 1000);
+    saveSettings();
+    broadcastState();
+    return statePayload();
+  });
+
+  ipcMain.handle('privacy:setPasswordMode', (_event, mode) => {
+    settings.passwordMode = normalizePasswordMode(mode);
+    saveSettings();
+    broadcastState();
+    return statePayload();
+  });
+
+  ipcMain.handle('privacy:setExcludedApps', (_event, apps) => {
+    settings.excludedApps = normalizeAppList(apps);
     saveSettings();
     broadcastState();
     return statePayload();
@@ -1403,6 +1696,7 @@ app.on('second-instance', () => revealPanel('second-instance'));
 
 app.on('before-quit', () => {
   isQuitting = true;
+  stopClipGuard();
   clearInterval(pollTimer);
   clearInterval(retentionTimer);
   clearInterval(edgeTimer);
@@ -1425,6 +1719,7 @@ app.on('activate', () => {
 app.whenReady().then(() => {
   initStorage();
   purgeInactiveClips();
+  startClipGuard();
 
   protocol.handle('clipdeck', (request) => {
     try {
