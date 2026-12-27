@@ -20,3 +20,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# website build artifacts
+site/downloads/*.exe
+site/.vercel

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy — ClipDeck</title>
+<meta name="description" content="ClipDeck has no account, no sync and no analytics. Your clipboard history stays on your computer.">
+<meta name="theme-color" content="#f2efe6">
+<link rel="icon" href="assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="nav solid" id="nav">
+  <a class="brand" href="index.html" aria-label="ClipDeck home">
+    <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+      <rect x="1" y="1" width="15" height="15" rx="4" stroke="currentColor" stroke-width="1.8"/>
+      <rect x="10" y="10" width="15" height="15" rx="4" fill="currentColor"/>
+    </svg>
+    <span>ClipDeck</span><em class="ver">1.1.7</em>
+  </a>
+  <nav class="nav-links">
+    <a href="index.html#features">Features</a>
+    <a href="index.html#how">How it works</a>
+    <a href="index.html#faq">FAQ</a>
+    <a href="privacy.html">Privacy</a>
+  </nav>
+  <a class="btn btn-sm btn-ink" href="index.html#download">Download</a>
+</header>
+
+<main class="legal">
+  <div class="wrap">
+    <p class="tag reveal"><span>·</span> Legal</p>
+    <h1 class="reveal">Your clipboard stays <span class="serif">yours.</span></h1>
+    <p class="meta reveal">Privacy notice · Last updated 27 December 2026 · Applies to ClipDeck 1.1.7</p>
+
+    <p class="legal-intro reveal">ClipDeck is a local Windows app. It does not have an account system, a server for your clips, analytics or advertising. This page explains what the app stores, where it stores it, and what leaves your computer.</p>
+
+    <h2>The short version</h2>
+    <div class="callout">
+      <p><b>Your clipboard history never leaves your computer.</b> There is no cloud sync. The only network request the app makes is an update check against GitHub, and a download if you choose to update.</p>
+    </div>
+
+    <h2>What ClipDeck stores</h2>
+    <p>When the app is running and watching is on, it saves each new text or image copy so you can find it again. It stores:</p>
+    <ul>
+      <li><b>Text clips</b> — the copied text, its detected type (text or link), and timestamps such as when it was copied and last used.</li>
+      <li><b>Image clips</b> — a PNG copy of the image and a small thumbnail.</li>
+      <li><b>Settings</b> — your preferences: reveal delay, cleanup days, history limit, excluded apps, password-mode choice, and whether ClipDeck starts with Windows.</li>
+    </ul>
+
+    <h2>Where it is stored</h2>
+    <ul>
+      <li>Text clips and metadata: <code>%APPDATA%\ClipDeck\clips.json</code></li>
+      <li>Images and thumbnails: <code>%APPDATA%\ClipDeck\media\</code></li>
+      <li>Preferences: <code>%APPDATA%\ClipDeck\settings.json</code></li>
+    </ul>
+    <p>These files sit on your own disk. Anyone with access to your Windows user account can read them, the same as any other file in your profile. Use Windows account security and disk encryption if you need stronger protection.</p>
+
+    <h2>What leaves your computer</h2>
+    <p>Clipboard content is never sent anywhere. The app makes two kinds of outbound request, both only when you use the installed build:</p>
+    <ul>
+      <li><b>Update checks</b> — the app asks the public GitHub Releases API for this repository's latest version. GitHub receives the request as it would from any browser.</li>
+      <li><b>Update download</b> — if you accept an update, the installer is downloaded from GitHub Releases. The download is checked against the SHA-512 value in the release's <code>latest.yml</code>.</li>
+    </ul>
+    <p>The app's window has a restrictive content security policy and no network access. The website you are reading is a static site; it loads fonts from Google Fonts, so Google receives the font request. It sets no cookies of its own and has no analytics.</p>
+
+    <h2>Sensitive data</h2>
+    <p>ClipDeck tries to keep secrets out of your history:</p>
+    <ul>
+      <li>Copies that Windows marks as not-for-history are ignored. This covers the clipboard formats <code>ExcludeClipboardContentFromMonitorProcessing</code>, <code>Clipboard Viewer Ignore</code>, and <code>CanIncludeInClipboardHistory = 0</code>.</li>
+      <li>You can list apps, such as password managers, whose copies are never saved.</li>
+      <li>Text that looks like a password or token can be tagged <b>Sensitive</b> or not saved at all.</li>
+    </ul>
+    <p>Sensitive checks run on your computer only. The small PowerShell helper that reads the front app name and the clipboard flags never reads or prints clipboard content. Clips already in your history are not re-scanned or changed.</p>
+
+    <h2>How long clips are kept</h2>
+    <p>History is capped at 120 clips by default. Unpinned clips that stay unused for the number of days you choose (4 by default, 1 to 30) move to the <b>Removed</b> tab. Removed clips are cleared 7 days later. Pinned clips are never removed by cleanup. Clips marked sensitive are deleted outright instead of going to Removed.</p>
+
+    <h2>Deleting your data</h2>
+    <p>You can delete single clips in the deck, or use <b>Clear history…</b> in the tray menu to remove everything. Quitting the app and deleting <code>%APPDATA%\ClipDeck</code> removes all stored clips and settings. Uninstalling ClipDeck leaves your data in place unless you remove that folder.</p>
+
+    <h2>Children</h2>
+    <p>ClipDeck is a general productivity tool and is not directed at children under 13. It collects no personal data, so there is nothing for us to delete on request.</p>
+
+    <h2>Third parties</h2>
+    <p>The app uses GitHub for releases and updates. The website is hosted by Vercel and loads fonts from Google Fonts. No other third party receives data from the app. Links to GitHub on this site open GitHub under its own privacy policy.</p>
+
+    <h2>Changes to this notice</h2>
+    <p>If the app's data handling changes, this page will be updated and the date at the top will change. A change that makes data leave your computer would be opt-in and described in the release notes first.</p>
+
+    <h2>Contact</h2>
+    <p>Questions about privacy: open an issue at <a href="https://github.com/AadritIND/Clipdeck/issues" target="_blank" rel="noopener">github.com/AadritIND/Clipdeck/issues</a>.</p>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-grid">
+    <div class="foot-brand">
+      <a class="brand" href="index.html">
+        <svg width="24" height="24" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+          <rect x="1" y="1" width="15" height="15" rx="4" stroke="currentColor" stroke-width="1.8"/>
+          <rect x="10" y="10" width="15" height="15" rx="4" fill="currentColor"/>
+        </svg>
+        <span>ClipDeck</span>
+      </a>
+      <p>A clipboard index for Windows.<br>Made by Aadrit.</p>
+    </div>
+    <div class="foot-col">
+      <h4>Product</h4>
+      <a href="index.html#features">Features</a>
+      <a href="index.html#how">How it works</a>
+      <a href="index.html#faq">FAQ</a>
+      <a href="index.html#download">Download</a>
+    </div>
+    <div class="foot-col">
+      <h4>Legal</h4>
+      <a href="privacy.html">Privacy</a>
+      <a href="terms.html">Terms</a>
+      <a href="https://github.com/AadritIND/Clipdeck/blob/main/LICENSE" target="_blank" rel="noopener">License (MIT)</a>
+    </div>
+    <div class="foot-col">
+      <h4>Elsewhere</h4>
+      <a href="https://github.com/AadritIND/Clipdeck" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/AadritIND/Clipdeck/issues" target="_blank" rel="noopener">Report a bug</a>
+      <a href="https://github.com/AadritIND/Clipdeck/releases" target="_blank" rel="noopener">Release notes</a>
+    </div>
+  </div>
+  <div class="wrap foot-base">
+    <span>© 2026 ClipDeck</span>
+    <span>Windows only, for now.</span>
+    <a href="#" class="back-top">Back to top ↑</a>
+  </div>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>
