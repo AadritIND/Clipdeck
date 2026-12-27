@@ -3,59 +3,68 @@
   'use strict';
   if (window.clipdeck) return;
 
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
   function mockImage() {
     const canvas = document.createElement('canvas');
     canvas.width = 960;
     canvas.height = 600;
     const ctx = canvas.getContext('2d');
 
-    ctx.fillStyle = '#f1e7d6';
+    ctx.fillStyle = '#f5f5f3';
     ctx.fillRect(0, 0, 960, 600);
 
-    ctx.fillStyle = '#17130f';
-    ctx.fillRect(54, 54, 432, 492);
-
-    ctx.fillStyle = '#ff5a2b';
-    ctx.beginPath();
-    ctx.arc(702, 234, 126, 0, Math.PI * 2);
+    ctx.fillStyle = '#12151b';
+    roundRect(ctx, 54, 54, 380, 492, 28);
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(27,22,16,.16)';
-    ctx.lineWidth = 1;
-    for (let y = 104; y < 560; y += 42) {
-      ctx.beginPath();
-      ctx.moveTo(540, y);
-      ctx.lineTo(906, y);
-      ctx.stroke();
-    }
+    ctx.fillStyle = '#2f5bff';
+    ctx.beginPath();
+    ctx.arc(700, 250, 130, 0, Math.PI * 2);
+    ctx.fill();
 
-    ctx.fillStyle = '#f1e7d6';
-    ctx.font = '600 78px "Bahnschrift", "Segoe UI", sans-serif';
-    ctx.fillText('CLIP', 88, 196);
-    ctx.fillText('DECK', 88, 278);
+    ctx.fillStyle = '#ffffff';
+    roundRect(ctx, 104, 132, 190, 30, 15);
+    ctx.fill();
+    roundRect(ctx, 104, 178, 120, 30, 15);
+    ctx.fill();
 
-    ctx.fillStyle = '#ff5a2b';
-    ctx.font = '500 16px "Cascadia Mono", Consolas, monospace';
-    ctx.fillText('FIELD NOTES / 04', 92, 340);
+    ctx.fillStyle = '#8ea7ff';
+    ctx.font = '600 15px "Segoe UI", sans-serif';
+    ctx.fillText('ClipDeck', 104, 96);
 
-    ctx.fillStyle = 'rgba(241,231,214,.6)';
-    ctx.font = '400 14px "Cascadia Mono", Consolas, monospace';
-    ctx.fillText('A DRAWER THAT KNOWS', 92, 474);
-    ctx.fillText('WHAT YOU NEED.', 92, 496);
+    ctx.fillStyle = 'rgba(233,236,242,.55)';
+    ctx.font = '400 14px "Segoe UI", sans-serif';
+    ctx.fillText('A calm place for everything', 104, 448);
+    ctx.fillText('you copy.', 104, 470);
 
-    ctx.fillStyle = '#17130f';
-    ctx.font = '400 13px "Cascadia Mono", Consolas, monospace';
-    ctx.fillText('CLIPDECK / MEMORY', 556, 420);
-    ctx.fillText('960 × 600 / 2.4 MB', 556, 442);
+    ctx.fillStyle = '#ffffff';
+    roundRect(ctx, 536, 392, 350, 150, 18);
+    ctx.fill();
 
-    ctx.fillStyle = '#ff5a2b';
-    ctx.fillRect(556, 468, 350, 3);
+    ctx.fillStyle = '#14161a';
+    ctx.font = '600 20px "Segoe UI", sans-serif';
+    ctx.fillText('Clean preview', 560, 432);
 
-    ctx.fillStyle = '#17130f';
-    for (let i = 0; i < 18; i++) {
-      const width = i % 4 === 0 ? 3 : i % 3 === 0 ? 1 : 2;
-      ctx.fillRect(556 + i * 11, 492, width, 34);
-    }
+    ctx.fillStyle = '#858b95';
+    ctx.font = '400 14px "Segoe UI", sans-serif';
+    ctx.fillText('960 × 600 · 2.4 MB', 560, 458);
+
+    ctx.fillStyle = '#2f5bff';
+    roundRect(ctx, 560, 484, 96, 34, 10);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '600 13px "Segoe UI", sans-serif';
+    ctx.fillText('Copy', 590, 506);
 
     return canvas.toDataURL('image/png');
   }
@@ -142,7 +151,7 @@
     {
       id: 'mock-6',
       kind: 'text',
-      text: '#14110D  ·  #F1E7D6  ·  #FF5A2B  ·  #6E6252',
+      text: '#12151B  ·  #F5F5F3  ·  #2F5BFF  ·  #8EA7FF',
       createdAt: now - 2 * 60 * 60 * 1000,
       lastUsedAt: now - 2 * 60 * 60 * 1000,
       pinned: false,
@@ -200,7 +209,7 @@
   let excludedApps = [];
   let checkedAt = Date.now() - 42 * 60 * 1000;
   const notes =
-    'ClipDeck 1.1.5\n\n• Adds sensitive clipboard protection: honors Windows no-history flags, lets you exclude apps, and marks or auto-clears password-like clips.';
+    'ClipDeck 1.1.6\n\n• New design: a clean light workspace with a dark sidebar, clip list, large preview, and a settings sheet.';
 
   const clone = () => JSON.parse(JSON.stringify(items));
   const cloneRemoved = () => JSON.parse(JSON.stringify(removedItems));
@@ -212,7 +221,7 @@
     message: '',
     checkedAt,
     notes,
-    notesVersion: '1.1.5',
+    notesVersion: '1.1.6',
     releaseUrl: 'https://github.com/AadritIND/Clipdeck/releases/latest',
     downloadUrl: 'https://github.com/AadritIND/Clipdeck/releases/latest',
   });
@@ -225,7 +234,7 @@
     passwordMode,
     excludedApps: excludedApps.slice(),
     shortcut: 'Ctrl+Alt+V',
-    version: '1.1.5',
+    version: '1.1.6',
     platform: 'win32',
     update: update(),
     electron: false,

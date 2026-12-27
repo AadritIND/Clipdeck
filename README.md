@@ -2,7 +2,7 @@
 
 **A clipboard index that lives at the top edge of your screen.**
 
-ClipDeck keeps a private, local history of the text and images you copy, then drops a compact ink-and-paper ledger when you need it. It stays out of the taskbar, waits quietly in the tray, and can start with Windows.
+ClipDeck keeps a private, local history of the text and images you copy, then drops a clean desktop panel when you need it. It stays out of the taskbar, waits quietly in the tray, and can start with Windows.
 
 [**Download the latest Windows installer**](https://github.com/AadritIND/Clipdeck/releases/latest)
 
@@ -47,15 +47,15 @@ ClipDeck copies to the clipboard; it does not auto-paste. Press <kbd>Ctrl</kbd>+
 
 ## Design
 
-The deck is a wide, low shelf — up to **1180 × 360 px** on a 1920×1080 display — anchored to the top center of the active display. It scales to the available work area on smaller screens. The body pairs a ledger column on the left with a tall paper receipt on the right:
+The deck is a centered workspace — up to **1060 × 600 px** on a 1920×1080 display — anchored to the top center of the active display. It scales to the available work area on smaller screens. It has three regions:
 
-- a masthead with the clip count, search, and a compact deck-settings control;
-- text tabs with a sliding orange ink underline;
-- a bordered ledger with `NO. / CLIP / TYPE / AGE` columns;
-- a cream paper receipt for the selected clip, with copy, pin, and delete actions;
-- a mono footer with keyboard hints, the update action, and the Windows autostart toggle.
+- a dark sidebar with the ClipDeck brand, the clip filters and their counts, the watcher toggle, and the Settings button;
+- a search bar and clip list on the left, with a type icon, a snippet, the type, and the age for each clip;
+- a large white preview card on the right for the hovered or selected clip, with copy, pin, and delete actions.
 
-The palette is warm graphite, paper cream, and safety orange. The display face is Bahnschrift, metadata is set in Cascadia Mono, and receipt text is Georgia. There are no bundled fonts or remote assets.
+Settings open in a centered sheet with **Behavior**, **Privacy**, and **Updates** sections, and the status bar holds the keyboard hints, the update action, the Windows autostart switch, and the version.
+
+The palette is a soft neutral canvas, a deep ink sidebar, and a cobalt accent. The UI uses Segoe UI Variable, and code clips use Cascadia Mono. There are no bundled fonts or remote assets.
 
 ## Install on Windows
 
@@ -66,7 +66,7 @@ The palette is warm graphite, paper cream, and safety orange. The display face i
 
 ### Installer
 
-1. Download **`ClipDeck-Setup-1.1.5.exe`** from the [latest release](https://github.com/AadritIND/Clipdeck/releases/latest).
+1. Download **`ClipDeck-Setup-1.1.6.exe`** from the [latest release](https://github.com/AadritIND/Clipdeck/releases/latest).
 2. Run the installer and choose an install location if you want one.
 3. The installer creates a Start Menu shortcut, a desktop shortcut, and an uninstaller.
 4. ClipDeck starts in the system tray. Look for the clipboard icon in the notification area.
@@ -90,14 +90,14 @@ npm start
 
 ClipDeck 1.1.0 and newer check the latest stable GitHub release shortly after launch, when the deck is opened if the last check is stale, and every four hours.
 
-- When a newer version exists, the footer shows **UPDATE TO vX.Y.Z**.
-- Click it to download; the button shows **DOWNLOADING n%**.
-- When the download completes, it changes to **RESTART TO UPDATE**; click it to install and relaunch.
+- When a newer version exists, the status bar shows **Update to vX.Y.Z**.
+- Click it to download; the button shows **Downloading n%**.
+- When the download completes, it changes to **Restart to update**; click it to install and relaunch.
 - The tray menu mirrors the same action and includes **Check for updates…**.
-- **DECK SETTINGS → UPDATE CENTER** shows the current version, the last check time, and a **CHECK NOW** button. It also shows the release notes for the latest GitHub release, the current update error with a **CLEAR** button, and manual links to download the installer or open the release page.
+- **Settings → Updates** shows the current version, the last check time, and a **Check now** button. It also shows the release notes for the latest GitHub release, the current update error with a **Clear** button, and manual links to download the installer or open the release page.
 - Downloads are verified against the SHA-512 in the release's `latest.yml`; the updater only reads from this repository's GitHub Releases.
 
-Update checks are disabled in development builds. The installer is unsigned, so Windows SmartScreen may warn when the downloaded update installer runs. Updates are offered from version 1.1.0 onward. The restart-to-install handoff was corrected in 1.1.2, so users on 1.0.0, 1.1.0, or 1.1.1 should install 1.1.5 once manually. Users on 1.1.2 or newer can use the in-app update.
+Update checks are disabled in development builds. The installer is unsigned, so Windows SmartScreen may warn when the downloaded update installer runs. Updates are offered from version 1.1.0 onward. The restart-to-install handoff was corrected in 1.1.2, so users on 1.0.0, 1.1.0, or 1.1.1 should install 1.1.6 once manually. Users on 1.1.2 or newer can use the in-app update.
 
 ## Using ClipDeck
 
@@ -111,23 +111,23 @@ Hover and edge openings do not steal focus from the app you are typing in. Hotke
 
 ### Adjust the reveal delay
 
-Click the small sliders button in the masthead (next to the close button) to open **DECK SETTINGS**. Drag **TOP-EDGE DELAY** between **0.5s and 5.0s**; the value saves as soon as you release the slider. The setting only changes how long the pointer must rest on the top edge before the deck drops. The global shortcut and tray icon still open it instantly.
+Click **Settings** at the bottom of the sidebar to open the settings sheet. Drag **Top-edge delay** between **0.5 s and 5.0 s**; the value saves as soon as you release the slider. The setting only changes how long the pointer must rest on the top edge before the deck drops. The global shortcut and tray icon still open it instantly.
 
 ### Protect sensitive clips
 
-Open **DECK SETTINGS** and find the **PRIVACY** section.
+Open **Settings** and find the **Privacy** section.
 
 - **Windows no-history flags**: ClipDeck always honors copies that Windows marks as not-for-history. This covers `ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`, and `CanIncludeInClipboardHistory` set to `0`. Password managers and other apps set these flags when they copy a secret, so those copies are never saved. This check is Windows-only.
-- **Excluded apps**: type an app process name, such as `KeePassXC.exe`, and choose **ADD**. Copies made while that app is in front are not saved. Remove an app with **×** to capture from it again.
-- **Password-like clips**: choose **MARK** (default) to save password-like text with a **SENSITIVE** tag on its row and receipt, **AUTO-CLEAR** to not save password-like text at all, or **OFF** to turn the check off. Password-like means a single token with mixed letters, numbers, and symbols, a known key or token prefix, or a `password=` style line.
+- **Excluded apps**: type an app process name, such as `KeePassXC.exe`, and choose **Add**. Copies made while that app is in front are not saved. Remove an app with **×** to capture from it again.
+- **Password-like clips**: choose **Mark** (default) to save password-like text with a **Sensitive** tag on its row and preview, **Auto-clear** to not save password-like text at all, or **Off** to turn the check off. Password-like means a single token with mixed letters, numbers, and symbols, a known key or token prefix, or a `password=` style line.
 
-These checks apply only to new copies. Clips that are already in your history are not changed or deleted. A clip marked **SENSITIVE** is deleted for good instead of moving to the **Removed** tab when you delete it or when the four-day cleanup removes it. When the clipboard guard helper cannot run, ClipDeck still captures normally and logs a warning.
+These checks apply only to new copies. Clips that are already in your history are not changed or deleted. A clip marked **Sensitive** is deleted for good instead of moving to the **Removed** tab when you delete it or when the four-day cleanup removes it. When the clipboard guard helper cannot run, ClipDeck still captures normally and logs a warning.
 
 ### Close the deck
 
 - Move the pointer outside the panel; it hides after about **180 ms**.
 - Press <kbd>Esc</kbd>.
-- Click the close button in the masthead.
+- Click the close button in the top bar.
 
 The panel only arms pointer-dismissal after the pointer has entered it, so a hotkey-opened deck will not vanish before you have had a chance to move the mouse in.
 
@@ -143,13 +143,13 @@ The panel only arms pointer-dismissal after the pointer has entered it, so a hot
 | <kbd>/</kbd> | Focus search |
 | <kbd>Esc</kbd> | Clear search, then close the deck |
 
-Click a ledger row to copy it. Hover a row to preview it in the paper receipt. Use the small pin and trash buttons on a row, or the receipt actions, to pin or delete.
+Click a clip row to copy it. Hover a row to preview it in the preview card. Use the small pin and trash buttons on a row, or the preview actions, to pin or delete.
 
-The filter tabs update their counts as you search. **Everything** shows the full deck, **Text** and **Links** filter by inferred type, **Images** shows image captures, and **Pinned** shows only kept clips.
+The sidebar filters update their counts as you search. **All clips** shows the full deck, **Text** and **Links** filter by inferred type, **Images** shows image captures, and **Pinned** shows only kept clips.
 
 ## Start with Windows
 
-The footer contains a visible **START WITH WINDOWS** toggle. When enabled, ClipDeck writes a shortcut to your Startup folder that launches the current executable with `--hidden`, so the deck stays in the tray instead of opening a window at login.
+The status bar contains a visible **Start with Windows** switch. When enabled, ClipDeck writes a shortcut to your Startup folder that launches the current executable with `--hidden`, so the deck stays in the tray instead of opening a window at login.
 
 - The toggle is on by default for a new install.
 - Turning it off removes the Startup shortcut.
@@ -211,7 +211,7 @@ npm run dist
 The installer is written to:
 
 ```text
-dist/ClipDeck-Setup-1.1.5.exe
+dist/ClipDeck-Setup-1.1.6.exe
 ```
 
 `npm run pack` produces an unpacked build in `dist/win-unpacked/` for smoke testing without installing.
@@ -248,9 +248,9 @@ ClipDeck/
 │  ├─ preload.js           contextBridge API
 │  ├─ store.js             atomic JSON store
 │  └─ renderer/
-│     ├─ index.html        deck markup
-│     ├─ styles.css        ink/paper visual system
-│     ├─ app.js            ledger, search, filters, receipt, copy/pin/delete
+│     ├─ index.html        panel markup
+│     ├─ styles.css        light canvas, ink sidebar visual system
+│     ├─ app.js            sidebar filters, clip list, search, preview, copy/pin/delete
 │     ├─ icons.js          inline stroke icon set
 │     └─ mock.js           browser-only demo data
 ├─ scripts/
@@ -282,11 +282,11 @@ Quit ClipDeck from the tray, then remove `%APPDATA%\ClipDeck` (or just `clips.js
 The installer is unsigned. Choose **More info → Run anyway** if you trust this build. A code-signing certificate can be added to the electron-builder configuration later.
 
 **The update button does not appear.**
-The footer only shows it when a newer stable GitHub release exists. Use **Check for updates…** in the tray menu to force a check. Update checks require the installed build (not `npm start`) and an internet connection to GitHub. If a release was just published, it may take a moment for the next check; opening the deck after the cache interval or using the tray menu is the quickest way to refresh it.
+The status bar only shows it when a newer stable GitHub release exists. Use **Check for updates…** in the tray menu to force a check. Update checks require the installed build (not `npm start`) and an internet connection to GitHub. If a release was just published, it may take a moment for the next check; opening the deck after the cache interval or using the tray menu is the quickest way to refresh it.
 
 ## Status
 
-Version **1.1.5** — adds sensitive clipboard protection: honors Windows clipboard flags that mark content as not for history, lets you exclude apps such as password managers from capture, and marks or auto-clears password-like clips. Protected clips stay local and existing clips are not changed. It builds on 1.1.4's update center and seven-day **Removed** tab with Undo for the four-day auto-cleanup of unpinned clips, 1.1.3's four-day cleanup, adjustable top-edge delay, and corrected updater installer handoff. Windows is the primary target. The renderer and clipboard logic are cross-platform, but the installer, updater, and Startup shortcut flow are Windows-specific. macOS login-item support exists in the main process; Linux autostart is not implemented.
+Version **1.1.6** — new design: a clean, light workspace with a dark sidebar, clip list, large live preview, centered settings sheet, and a taller centered panel. The clip filters, search, copy/pin/delete actions, keyboard shortcuts, privacy controls, and update flow are unchanged. It builds on 1.1.5's sensitive clipboard protection (Windows no-history flags, excluded apps, and mark or auto-clear for password-like clips), 1.1.4's update center and seven-day **Removed** tab with Undo, 1.1.3's four-day cleanup, adjustable top-edge delay, and corrected updater installer handoff. Windows is the primary target. The renderer and clipboard logic are cross-platform, but the installer, updater, and Startup shortcut flow are Windows-specific. macOS login-item support exists in the main process; Linux autostart is not implemented.
 
 There is no automated test suite yet. The app is smoke-tested manually: clipboard text/image capture, image restore, list/search/filter rendering, pin/delete, hover reveal, pointer-leave dismissal, and the packaged executable.
 

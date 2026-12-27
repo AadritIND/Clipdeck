@@ -1,4 +1,4 @@
-/* ClipDeck renderer — ledger index + paper receipt, vanilla and in sync with the main process. */
+/* ClipDeck renderer — sidebar filters, clip list, live preview. Vanilla and in sync with the main process. */
 (function () {
   'use strict';
 
@@ -24,10 +24,12 @@
   const noQuery = $('#noQuery');
   const clearFilters = $('#clearFilters');
   const removedEmpty = $('#removedEmpty');
+  const listPane = $('#listPane');
+  const previewPane = $('#previewPane');
+  const listTitle = $('#listTitle');
   const stack = $('#stack');
   const stackScroll = $('#stackScroll');
   const chips = $('#chips');
-  const tabInk = $('#tabInk');
   const search = $('#search');
   const searchClear = $('#searchClear');
   const slashHint = $('#slashHint');
@@ -42,6 +44,7 @@
   const updateLabel = $('#updateLabel');
   const settingsBtn = $('#settingsBtn');
   const settingsIcon = $('#settingsIcon');
+  const settingsOverlay = $('#settingsOverlay');
   const settingsPop = $('#settingsPop');
   const settingsClose = $('#settingsClose');
   const dwellRange = $('#dwellRange');
@@ -64,17 +67,25 @@
   const updateDownloadLink = $('#updateDownloadLink');
   const updateReleaseLink = $('#updateReleaseLink');
   const toastZone = $('#toastZone');
-  const receiptWrap = $('#receiptWrap');
   const receipt = $('#receipt');
 
   const filters = [
-    { id: 'all', label: 'Everything' },
+    { id: 'all', label: 'All clips' },
     { id: 'text', label: 'Text' },
     { id: 'links', label: 'Links' },
     { id: 'images', label: 'Images' },
     { id: 'pinned', label: 'Pinned' },
     { id: 'removed', label: 'Removed' },
   ];
+
+  const filterIcons = {
+    all: 'layers',
+    text: 'text',
+    links: 'link',
+    images: 'image',
+    pinned: 'pin',
+    removed: 'clock',
+  };
 
   const state = {
     items: [],
@@ -89,7 +100,7 @@
     passwordMode: 'mark',
     excludedApps: [],
     shortcut: 'Ctrl+Alt+V',
-    version: '1.1.5',
+    version: '1.1.6',
     platform: 'win32',
     update: {
       enabled: false,
@@ -106,7 +117,6 @@
     isOpen: false,
     copying: false,
     deleting: false,
-    shownCount: -1,
   };
 
   let previewTimer = 0;
@@ -121,10 +131,10 @@
     const then = Number(timestamp) || Date.now();
     const diff = Math.max(0, Date.now() - then);
     if (diff < 45 * 1000) return 'just now';
-    if (diff < 60 * 1000) return `${Math.max(1, Math.round(diff / 1000))}s`;
-    if (diff < 3600 * 1000) return `${Math.round(diff / 60000)}m`;
-    if (diff < 86400 * 1000) return `${Math.round(diff / 3600000)}h`;
-    if (diff < 7 * 86400 * 1000) return `${Math.round(diff / 86400000)}d`;
+    if (diff < 60 * 1000) return `${Math.max(1, Math.round(diff / 1000))}s ago`;
+    if (diff < 3600 * 1000) return `${Math.round(diff / 60000)}m ago`;
+    if (diff < 86400 * 1000) return `${Math.round(diff / 3600000)}h ago`;
+    if (diff < 7 * 86400 * 1000) return `${Math.round(diff / 86400000)}d ago`;
     try {
       return new Date(then).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
     } catch {
@@ -220,16 +230,17 @@
   }
 
   /* ------------------------------------------------------------
-     tabs
+     sidebar filters
      ------------------------------------------------------------ */
 
   function buildChips() {
     const nodes = filters.map((filter) => {
-      const button = el('button', 'tab');
+      const button = el('button', 'nav-item');
       button.type = 'button';
       button.dataset.filter = filter.id;
       button.setAttribute('role', 'tab');
-      button.append(el('span', 'tab-label', filter.label));
+      button.append(icon(filterIcons[filter.id] || 'layers'));
+      button.append(el('span', 'nav-label', filter.label));
       button.append(el('span', 'n', '0'));
       button.addEventListener('click', () => {
         if (state.filter === filter.id) return;
@@ -249,16 +260,6 @@
     chips.replaceChildren(...nodes);
   }
 
-  function positionTabInk() {
-    const active = chips.querySelector('.tab.is-active');
-    if (!active || active.offsetParent === null) {
-      tabInk.style.width = '0px';
-      return;
-    }
-    tabInk.style.width = `${active.offsetWidth}px`;
-    tabInk.style.transform = `translateX(${active.offsetLeft}px)`;
-  }
-
   function syncChips() {
     for (const tab of chips.children) {
       const id = tab.dataset.filter;
@@ -267,23 +268,23 @@
       const badge = tab.querySelector('.n');
       if (badge) badge.textContent = String(countFor(id));
     }
-    positionTabInk();
+    const activeFilter = filters.find((entry) => entry.id === state.filter);
+    if (listTitle && activeFilter) listTitle.textContent = activeFilter.label;
   }
 
   function syncCounts() {
     const total = state.items.length;
-    const label = String(total).padStart(2, '0');
+    const label = String(total);
     if (clipCount.textContent !== label) {
       clipCount.textContent = label;
       clipCount.classList.remove('is-bumping');
       void clipCount.offsetWidth;
       clipCount.classList.add('is-bumping');
     }
-    state.shownCount = total;
   }
 
   /* ------------------------------------------------------------
-     ledger rows
+     clip rows
      ------------------------------------------------------------ */
 
   function clipRow(item, index, viewingRemoved) {
@@ -294,8 +295,6 @@
     row.setAttribute('aria-selected', String(item.id === state.activeId));
     row.style.setProperty('--i', String(Math.min(index, 9)));
     if (item.id === state.activeId) row.classList.add('is-active');
-
-    row.append(el('span', 'idx', String(index + 1).padStart(2, '0')));
 
     const lead = el('span', 'lead');
     if (item.kind === 'image' && item.thumb) {
@@ -311,38 +310,44 @@
     }
     row.append(lead);
 
-    const content = el('span', 'content');
+    const body = el('span', 'clip-body');
+    const text = el('span', 'clip-text');
     if (item.kind === 'image') {
-      content.textContent = item.width && item.height ? `Image ${item.width} × ${item.height}` : 'Image';
+      text.textContent =
+        item.width && item.height ? `Image · ${item.width} × ${item.height}` : 'Image clip';
     } else {
       const compact = (item.text || '').replace(/\s+/g, ' ').trim();
-      content.textContent = compact || 'Empty clip';
+      text.textContent = compact || 'Empty clip';
     }
-    content.title = item.kind === 'image' ? 'Image clip' : (item.text || '').slice(0, 400);
-    row.append(content);
+    text.title = item.kind === 'image' ? 'Image clip' : (item.text || '').slice(0, 400);
+    body.append(text);
 
-    const typeTag = el(
-      'span',
-      'type' + (item.sensitive ? ' is-sensitive' : ''),
-      item.sensitive ? 'SENSITIVE' : type.label.toUpperCase(),
-    );
-    if (item.sensitive) typeTag.title = 'Password-like text — marked sensitive';
-    if (item.sensitive) row.classList.add('is-sensitive');
-    row.append(typeTag);
-
+    const meta = el('span', 'clip-meta');
+    if (item.sensitive && !viewingRemoved) {
+      meta.append(el('span', 'type is-sensitive', 'Sensitive'));
+      meta.append(el('span', 'meta-sep', '·'));
+    }
+    meta.append(el('span', 'type', type.label));
+    meta.append(el('span', 'meta-sep', '·'));
     const ageTime = viewingRemoved ? item.removedAt : item.createdAt;
     const age = el('span', 'age', relativeTime(ageTime));
     age.dataset.time = String(ageTime);
     age.title = viewingRemoved ? 'Time since removal' : 'Time added';
-    row.append(age);
+    meta.append(age);
+    if (item.pinned && !viewingRemoved) {
+      meta.append(el('span', 'meta-sep', '·'));
+      meta.append(el('span', 'pin-flag', 'Pinned'));
+    }
+    body.append(meta);
+    row.append(body);
 
     const actions = el('span', 'actions');
     if (viewingRemoved) {
-      const undoButton = el('button', 'undo-btn', 'UNDO');
+      const undoButton = el('button', 'undo-btn', 'Undo');
       undoButton.type = 'button';
       undoButton.dataset.act = 'restore';
       undoButton.title = item.removedAt
-        ? `Restore this clip (removed ${relativeTime(item.removedAt)} ago)`
+        ? `Restore this clip (removed ${relativeTime(item.removedAt)})`
         : 'Restore this clip';
       undoButton.setAttribute('aria-label', undoButton.title);
       actions.append(undoButton);
@@ -385,7 +390,7 @@
   }
 
   /* ------------------------------------------------------------
-     paper receipt
+     preview
      ------------------------------------------------------------ */
 
   function renderReceipt(item, animateSwap, viewingRemoved) {
@@ -403,16 +408,16 @@
 
     receipt.classList.remove('is-copied', 'is-leaving');
 
-    const left = el('div', 'receipt-main');
-    const meta = el('div', 'receipt-meta');
-    meta.append(el('span', 'receipt-no', `NO. ${index >= 0 ? String(index + 1).padStart(2, '0') : '--'}`));
-    meta.append(el('span', 'receipt-sep', '/'));
-    meta.append(el('span', '', type.label.toUpperCase()));
-    if (item.sensitive && !viewingRemoved) {
-      meta.append(el('span', 'receipt-sep', '/'));
-      meta.append(el('span', 'receipt-sensitive', 'SENSITIVE'));
-    }
-    meta.append(el('span', 'receipt-sep', '/'));
+    const head = el('header', 'preview-head');
+    const badges = el('div', 'preview-badges');
+    const typeBadge = el('span', 'badge');
+    typeBadge.append(icon(type.icon), el('span', '', type.label));
+    badges.append(typeBadge);
+    if (item.sensitive && !viewingRemoved) badges.append(el('span', 'badge is-sensitive', 'Sensitive'));
+    if (item.pinned && !viewingRemoved) badges.append(el('span', 'badge is-pin', 'Pinned'));
+    head.append(badges);
+
+    const meta = el('div', 'preview-meta');
     meta.append(
       el(
         'span',
@@ -420,73 +425,75 @@
         item.kind === 'image'
           ? item.width && item.height
             ? `${item.width} × ${item.height}`
-            : 'IMAGE'
-          : `${shortNumber(item.chars || (item.text || '').length)} CHARS`,
+            : 'Image'
+          : `${shortNumber(item.chars || (item.text || '').length)} characters`,
       ),
     );
-    meta.append(el('span', 'receipt-sep', '/'));
+    meta.append(el('span', 'meta-sep', '·'));
     const ageTime = viewingRemoved ? item.removedAt : item.createdAt;
-    const age = el('span', 'receipt-age', relativeTime(ageTime));
+    const age = el('span', 'preview-age', relativeTime(ageTime));
     age.dataset.time = String(ageTime);
     age.title = viewingRemoved ? 'Time since removal' : 'Time added';
     meta.append(age);
-    left.append(meta);
+    head.append(meta);
 
+    const body = el('div', 'preview-body');
     if (item.kind === 'image') {
-      const media = el('div', 'receipt-image');
+      const figure = el('div', 'preview-image');
       const img = document.createElement('img');
       img.src = item.thumb || item.full || '';
       img.alt = 'Clipboard image';
       img.draggable = false;
       img.decoding = 'async';
-      const caption = el('div', 'receipt-caption');
-      caption.append(el('span', 'receipt-caption-title', 'Image capture'));
+      const caption = el('div', 'preview-caption');
+      caption.append(el('span', 'cap-title', 'Image capture'));
       caption.append(
         el(
           'span',
-          'receipt-caption-meta',
-          `${formatBytes(item.bytes) || 'image'}${item.width && item.height ? ` · ${item.width} × ${item.height}` : ''}`,
+          '',
+          `${formatBytes(item.bytes) || 'Image'}${item.width && item.height ? ` · ${item.width} × ${item.height}` : ''}`,
         ),
       );
-      media.append(img, caption);
-      left.append(media);
+      figure.append(img, caption);
+      body.append(figure);
     } else {
-      const text = el('p', 'receipt-text' + (looksLikeCode(item.text) ? ' is-code' : ''));
+      const isCode = looksLikeCode(item.text);
+      const text = el(isCode ? 'pre' : 'p', 'preview-text' + (isCode ? ' is-code' : ''));
       text.textContent = item.text || '';
-      left.append(text);
+      body.append(text);
     }
 
-    const side = el('div', 'receipt-side');
-    side.append(
+    const foot = el('footer', 'preview-foot');
+    foot.append(
       el(
         'span',
-        'receipt-stamp',
-        viewingRemoved ? 'REMOVED' : item.sensitive ? 'SENSITIVE' : type.label.toUpperCase(),
+        'preview-pos',
+        `${index >= 0 ? String(index + 1).padStart(2, '0') : '--'} of ${String(visible.length).padStart(2, '0')}`,
       ),
     );
 
-    const actions = el('div', 'receipt-actions');
+    const actions = el('div', 'preview-actions');
 
     if (viewingRemoved) {
-      const restoreButton = el('button', 'copy-btn');
+      const restoreButton = el('button', 'btn-primary');
       restoreButton.type = 'button';
       restoreButton.title = 'Undo this removal and restore the clip';
       restoreButton.setAttribute('aria-label', restoreButton.title);
-      restoreButton.append(icon('clock'), el('span', '', 'UNDO'), el('kbd', '', '↵'));
+      restoreButton.append(icon('clock'), el('span', '', 'Restore'), el('kbd', '', '↵'));
       restoreButton.addEventListener('click', () => restoreItem(item.id));
       actions.append(restoreButton);
     } else {
-      const copyButton = el('button', 'copy-btn');
+      const copyButton = el('button', 'btn-primary');
       copyButton.type = 'button';
-      copyButton.append(icon('copy'), el('span', '', 'COPY'), el('kbd', '', '↵'));
+      copyButton.append(icon('copy'), el('span', '', 'Copy'), el('kbd', '', '↵'));
 
-      const pinButton = el('button', 'paper-btn' + (item.pinned ? ' is-on' : ''));
+      const pinButton = el('button', 'btn-icon' + (item.pinned ? ' is-on' : ''));
       pinButton.type = 'button';
       pinButton.title = item.pinned ? 'Unpin clip' : 'Pin clip';
       pinButton.setAttribute('aria-label', pinButton.title);
       pinButton.append(icon('pin'));
 
-      const deleteButton = el('button', 'paper-btn');
+      const deleteButton = el('button', 'btn-icon is-danger');
       deleteButton.type = 'button';
       deleteButton.title = 'Delete clip';
       deleteButton.setAttribute('aria-label', 'Delete clip');
@@ -497,16 +504,17 @@
       pinButton.addEventListener('click', () => pinItem(item.id));
       deleteButton.addEventListener('click', () => deleteItem(item.id));
     }
-    side.append(actions);
-    receipt.replaceChildren(left, side);
+    foot.append(actions);
+
+    receipt.replaceChildren(head, body, foot);
 
     if (animateSwap && changed) {
-      left.animate(
+      body.animate(
         [
           { opacity: 0, transform: 'translateY(4px)' },
           { opacity: 1, transform: 'none' },
         ],
-        { duration: 200, easing: 'cubic-bezier(.22,1,.36,1)' },
+        { duration: 190, easing: 'cubic-bezier(.22,1,.36,1)' },
       );
     }
   }
@@ -530,8 +538,8 @@
 
     if (showEmpty) {
       noResults.hidden = true;
-      stackScroll.hidden = true;
-      receiptWrap.hidden = true;
+      listPane.hidden = true;
+      previewPane.hidden = true;
       stack.replaceChildren();
       receipt.replaceChildren();
       state.activeId = null;
@@ -541,8 +549,8 @@
 
     if (!visible.length) {
       noResults.hidden = showRemovedEmpty;
-      stackScroll.hidden = true;
-      receiptWrap.hidden = true;
+      listPane.hidden = true;
+      previewPane.hidden = true;
       stack.replaceChildren();
       receipt.replaceChildren();
       state.activeId = null;
@@ -557,15 +565,14 @@
     }
 
     noResults.hidden = true;
-    stackScroll.hidden = false;
-    receiptWrap.hidden = false;
+    listPane.hidden = false;
+    previewPane.hidden = false;
 
     if (!visible.some((item) => item.id === state.activeId)) state.activeId = visible[0].id;
 
     renderList(visible, animate, viewingRemoved);
     const active = source.find((item) => item.id === state.activeId) || visible[0];
     renderReceipt(active, false, viewingRemoved);
-    requestAnimationFrame(positionTabInk);
   }
 
   /* ------------------------------------------------------------
@@ -587,14 +594,6 @@
       if (row) {
         row.classList.add('is-copied');
         setTimeout(() => row.classList.remove('is-copied'), 600);
-      }
-
-      const stamp = receipt.querySelector('.receipt-stamp');
-      if (stamp) {
-        stamp.textContent = 'COPIED';
-        stamp.classList.remove('is-stamped');
-        void stamp.offsetWidth;
-        stamp.classList.add('is-stamped');
       }
       receipt.classList.add('is-copied');
 
@@ -622,7 +621,7 @@
         state.activeId = remaining.length ? remaining[0].id : null;
       }
       renderAll({ animate: false });
-      toast(result.pinned ? 'Pinned to the index' : 'Unpinned', result.pinned ? 'pin' : 'check');
+      toast(result.pinned ? 'Pinned' : 'Unpinned', result.pinned ? 'pin' : 'check');
     } catch (error) {
       console.error('pin failed', error);
     }
@@ -634,7 +633,7 @@
     const row = Array.from(stack.children).find((entry) => entry.dataset.id === id);
     if (row) row.classList.add('is-removing');
     if (state.activeId === id) receipt.classList.add('is-leaving');
-    await new Promise((resolve) => setTimeout(resolve, 190));
+    await new Promise((resolve) => setTimeout(resolve, 170));
     try {
       const result = await api.remove(id);
       if (result && Array.isArray(result.items)) state.items = result.items;
@@ -699,7 +698,6 @@
     } else {
       requestAnimationFrame(() => search.blur());
     }
-    setTimeout(positionTabInk, 120);
 
     if (apiavailable('list')) {
       api
@@ -780,19 +778,19 @@
     updateBtn.disabled = status === 'downloading';
 
     if (status === 'available') {
-      updateLabel.textContent = version ? `UPDATE TO ${version}` : 'UPDATE AVAILABLE';
+      updateLabel.textContent = version ? `Update to ${version}` : 'Update available';
       updateBtn.title = version ? `Download ClipDeck ${version}` : 'Download the update';
       updateBtn.setAttribute('aria-label', updateBtn.title);
     } else if (status === 'downloading') {
-      updateLabel.textContent = `DOWNLOADING ${percent}%`;
+      updateLabel.textContent = `Downloading ${percent}%`;
       updateBtn.title = 'Downloading the ClipDeck update';
       updateBtn.setAttribute('aria-label', updateBtn.title);
     } else if (status === 'downloaded') {
-      updateLabel.textContent = 'RESTART TO UPDATE';
+      updateLabel.textContent = 'Restart to update';
       updateBtn.title = version ? `Install ClipDeck ${version} and restart` : 'Install the update and restart';
       updateBtn.setAttribute('aria-label', updateBtn.title);
     } else {
-      updateLabel.textContent = 'RETRY UPDATE';
+      updateLabel.textContent = 'Retry update';
       updateBtn.title = update.message || 'Check for updates again';
       updateBtn.setAttribute('aria-label', updateBtn.title);
     }
@@ -842,7 +840,7 @@
     const busy = status === 'checking' || status === 'downloading';
     if (updateCheckNow) {
       updateCheckNow.disabled = busy || !update.enabled;
-      updateCheckNow.textContent = status === 'checking' ? 'CHECKING…' : 'CHECK NOW';
+      updateCheckNow.textContent = status === 'checking' ? 'Checking…' : 'Check now';
     }
 
     if (updatePrimary) {
@@ -857,20 +855,20 @@
       updatePrimary.hidden = !action;
       if (action === 'download') {
         updatePrimary.disabled = false;
-        updatePrimary.textContent = version ? `DOWNLOAD ${version}` : 'DOWNLOAD UPDATE';
+        updatePrimary.textContent = version ? `Download ${version}` : 'Download update';
       } else if (action === 'install') {
         updatePrimary.disabled = false;
-        updatePrimary.textContent = 'RESTART TO UPDATE';
+        updatePrimary.textContent = 'Restart to update';
       } else if (action === 'busy') {
         updatePrimary.disabled = true;
-        updatePrimary.textContent = `DOWNLOADING ${percent}%`;
+        updatePrimary.textContent = `Downloading ${percent}%`;
       }
     }
 
     const notes = String(update.notes || '').trim();
     if (updateNotesTitle) {
       const notesVersion = update.notesVersion ? ` · v${update.notesVersion}` : '';
-      updateNotesTitle.textContent = `RELEASE NOTES${notesVersion}`;
+      updateNotesTitle.textContent = `Release notes${notesVersion}`;
     }
     if (updateNotes) {
       updateNotes.textContent = notes || 'No release notes are available yet. Check for updates to load them.';
@@ -908,13 +906,13 @@
     livePill.classList.toggle('is-paused', state.paused);
     livePill.setAttribute('aria-pressed', String(state.paused));
     livePill.title = state.paused ? 'Clipboard watcher paused — click to resume' : 'Clipboard watcher — click to pause';
-    liveLabel.textContent = state.paused ? 'PAUSED' : 'LIVE';
+    liveLabel.textContent = state.paused ? 'Paused' : 'Watching';
 
     loginToggle.setAttribute('aria-checked', String(state.launchAtLogin));
-    loginLabel.textContent = state.platform === 'darwin' ? 'START AT LOGIN' : 'START WITH WINDOWS';
+    loginLabel.textContent = state.platform === 'darwin' ? 'Start at login' : 'Start with Windows';
 
-    hotkeyText.textContent = state.shortcut || 'TOP EDGE';
-    ver.textContent = `v${state.version}${window.__clipdeckMock ? ' · PREVIEW' : ''}`;
+    hotkeyText.textContent = state.shortcut || 'Top edge';
+    ver.textContent = `v${state.version}${window.__clipdeckMock ? ' · Preview' : ''}`;
     syncDwellControl();
     syncPrivacyControls();
     syncUpdateCenter();
@@ -1006,6 +1004,7 @@
   function setSettingsOpen(open) {
     if (!settingsPop || !settingsBtn) return;
     settingsOpen = Boolean(open);
+    if (settingsOverlay) settingsOverlay.hidden = !settingsOpen;
     settingsPop.hidden = !settingsOpen;
     settingsBtn.setAttribute('aria-expanded', String(settingsOpen));
     if (settingsOpen) {
@@ -1035,12 +1034,12 @@
     toastZone.append(node);
     setTimeout(() => {
       node.classList.add('is-out');
-      setTimeout(() => node.remove(), 200);
+      setTimeout(() => node.remove(), 180);
     }, 1750);
   }
 
   /* ------------------------------------------------------------
-     active row
+     selection
      ------------------------------------------------------------ */
 
   function setActive(id, options) {
@@ -1048,8 +1047,10 @@
     if (id !== state.activeId) {
       state.activeId = id;
       syncActiveClasses();
-      const item = state.items.find((entry) => entry.id === id);
-      if (item) renderReceipt(item, true);
+      const viewingRemoved = state.filter === 'removed';
+      const source = viewingRemoved ? state.removed : state.items;
+      const item = source.find((entry) => entry.id === id);
+      if (item) renderReceipt(item, true, viewingRemoved);
     }
     if (options && options.scroll) {
       const row = Array.from(stack.children).find((entry) => entry.dataset.id === id);
@@ -1072,9 +1073,11 @@
   function bind() {
     const searchIcon = $('#searchIcon');
     const closeIcon = $('#closeIcon');
+    const settingsCloseIcon = $('#settingsCloseIcon');
     if (searchIcon) searchIcon.innerHTML = Icons.search || '';
     if (closeIcon) closeIcon.innerHTML = Icons.close || '';
     if (settingsIcon) settingsIcon.innerHTML = Icons.settings || '';
+    if (settingsCloseIcon) settingsCloseIcon.innerHTML = Icons.close || '';
 
     $('#closeBtn').addEventListener('click', () => api.hide());
 
@@ -1089,6 +1092,15 @@
       settingsClose.addEventListener('click', () => {
         closeSettings();
         if (settingsBtn) settingsBtn.focus({ preventScroll: true });
+      });
+    }
+
+    if (settingsOverlay) {
+      settingsOverlay.addEventListener('click', (event) => {
+        if (event.target === settingsOverlay) {
+          closeSettings();
+          if (settingsBtn) settingsBtn.focus({ preventScroll: true });
+        }
       });
     }
 
@@ -1238,17 +1250,6 @@
       });
     }
 
-    document.addEventListener('click', (event) => {
-      if (!settingsOpen) return;
-      if (
-        event.target instanceof Element &&
-        (event.target.closest('#settingsPop') || event.target.closest('#settingsBtn'))
-      ) {
-        return;
-      }
-      closeSettings();
-    });
-
     search.addEventListener('input', () => {
       state.query = search.value;
       searchClear.hidden = !search.value;
@@ -1367,6 +1368,7 @@
       if (!state.isOpen) return;
       if (event.key === 'Escape' && settingsOpen) {
         closeSettings();
+        if (settingsBtn) settingsBtn.focus({ preventScroll: true });
         event.preventDefault();
         return;
       }
@@ -1443,7 +1445,6 @@
       }
     });
 
-    window.addEventListener('resize', positionTabInk);
     window.addEventListener('clipdeck:mock-hide', () => closeStage());
 
     if (apiavailable('onReveal')) {
@@ -1489,7 +1490,7 @@
     buildChips();
     bind();
     stack.setAttribute('role', 'listbox');
-    stack.setAttribute('aria-label', 'Clipboard clips');
+    stack.setAttribute('aria-label', 'Clips');
 
     try {
       const initial = await api.getState();

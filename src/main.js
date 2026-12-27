@@ -898,13 +898,13 @@ function setLaunchAtLogin(enabled) {
 
 function boundsFor(display) {
   const area = display.workArea;
-  // A wide, low shelf: broad enough to scan several clips side by side,
-  // but shallow so it never swallows the window you are working in.
+  // A centered workspace: a sidebar, a clip list, and a large preview.
+  // It stays anchored to the top edge where the pointer reveals it.
   const width = Math.round(
-    Math.min(1180, Math.max(860, area.width * 0.72), area.width - 32),
+    Math.min(1060, Math.max(880, area.width * 0.72), area.width - 32),
   );
   const height = Math.round(
-    Math.min(360, Math.max(300, area.height * 0.35), area.height - 16),
+    Math.min(600, Math.max(480, area.height * 0.62), area.height - 24),
   );
   return {
     x: Math.round(area.x + (area.width - width) / 2),
