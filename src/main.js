@@ -35,8 +35,11 @@ const TRAY_ICON = app.isPackaged
 const MAX_CLIPS = 120;
 const MAX_TEXT = 1_000_000;
 const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
-const STALE_CLIP_MS = 4 * 24 * 60 * 60 * 1000;
-const REMOVED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_RETENTION_DAYS = 4;
+const MIN_RETENTION_DAYS = 1;
+const MAX_RETENTION_DAYS = 30;
+const REMOVED_RETENTION_MS = 7 * DAY_MS;
 const RETENTION_SWEEP_MS = 60 * 60 * 1000;
 const POLL_MS = 850;
 const EDGE_POLL_MS = 55;
@@ -90,6 +93,7 @@ let settings = {
   paused: false,
   seenWelcome: false,
   edgeDwellMs: DEFAULT_EDGE_DWELL_MS,
+  retentionDays: DEFAULT_RETENTION_DAYS,
   historyLimit: MAX_CLIPS,
   passwordMode: 'mark',
   excludedApps: [],
@@ -231,6 +235,12 @@ function edgeDwellSeconds() {
   return (clampEdgeDwell(settings.edgeDwellMs) / 1000).toFixed(1);
 }
 
+function clampRetentionDays(value) {
+  const days = Math.round(Number(value));
+  if (!Number.isFinite(days)) return DEFAULT_RETENTION_DAYS;
+  return Math.max(MIN_RETENTION_DAYS, Math.min(MAX_RETENTION_DAYS, days));
+}
+
 function humanCount(n) {
   return n === 1 ? '1 clip' : `${n} clips`;
 }
@@ -308,6 +318,7 @@ function statePayload() {
     paused: Boolean(settings.paused),
     launchAtLogin: isLaunchAtLogin(),
     edgeDwellMs: clampEdgeDwell(settings.edgeDwellMs),
+    retentionDays: clampRetentionDays(settings.retentionDays),
     shortcut: activeShortcut,
     passwordMode: settings.passwordMode,
     excludedApps: [...settings.excludedApps],
@@ -371,6 +382,7 @@ function initStorage() {
   settingsStore = new JsonFile(path.join(base, 'settings.json'), settings);
   settings = { ...settings, ...settingsStore.data };
   settings.edgeDwellMs = clampEdgeDwell(settings.edgeDwellMs);
+  settings.retentionDays = clampRetentionDays(settings.retentionDays);
   settings.passwordMode = normalizePasswordMode(settings.passwordMode);
   settings.excludedApps = normalizeAppList(settings.excludedApps);
 
@@ -429,7 +441,7 @@ function purgeExpiredRemoved(now) {
 }
 
 function purgeInactiveClips(now = Date.now()) {
-  const cutoff = now - STALE_CLIP_MS;
+  const cutoff = now - clampRetentionDays(settings.retentionDays) * DAY_MS;
   const kept = [];
   const removed = [];
   const cleared = [];
@@ -898,13 +910,13 @@ function setLaunchAtLogin(enabled) {
 
 function boundsFor(display) {
   const area = display.workArea;
-  // A centered workspace: a sidebar, a clip list, and a large preview.
+  // A compact centered workspace: a sidebar, a clip list, and a preview.
   // It stays anchored to the top edge where the pointer reveals it.
   const width = Math.round(
-    Math.min(1060, Math.max(880, area.width * 0.72), area.width - 32),
+    Math.min(920, Math.max(800, area.width * 0.62), area.width - 32),
   );
   const height = Math.round(
-    Math.min(600, Math.max(480, area.height * 0.62), area.height - 24),
+    Math.min(510, Math.max(430, area.height * 0.48), area.height - 24),
   );
   return {
     x: Math.round(area.x + (area.width - width) / 2),
@@ -1316,6 +1328,14 @@ function registerIpc() {
   ipcMain.handle('settings:edgeDwell', (_event, seconds) => {
     settings.edgeDwellMs = clampEdgeDwell(Number(seconds) * 1000);
     saveSettings();
+    broadcastState();
+    return statePayload();
+  });
+
+  ipcMain.handle('settings:retentionDays', (_event, days) => {
+    settings.retentionDays = clampRetentionDays(days);
+    saveSettings();
+    purgeInactiveClips();
     broadcastState();
     return statePayload();
   });

@@ -49,6 +49,8 @@
   const settingsClose = $('#settingsClose');
   const dwellRange = $('#dwellRange');
   const dwellValue = $('#dwellValue');
+  const retentionRange = $('#retentionRange');
+  const retentionValue = $('#retentionValue');
   const privacyModeGroup = $('#passwordModeGroup');
   const privacyModeValue = $('#privacyModeValue');
   const excludeInput = $('#excludeInput');
@@ -97,10 +99,11 @@
     paused: false,
     launchAtLogin: false,
     edgeDwellMs: 1600,
+    retentionDays: 4,
     passwordMode: 'mark',
     excludedApps: [],
     shortcut: 'Ctrl+Alt+V',
-    version: '1.1.6',
+    version: '1.1.7',
     platform: 'win32',
     update: {
       enabled: false,
@@ -896,6 +899,7 @@
     if (typeof next.paused === 'boolean') state.paused = next.paused;
     if (typeof next.launchAtLogin === 'boolean') state.launchAtLogin = next.launchAtLogin;
     if (Number.isFinite(Number(next.edgeDwellMs))) state.edgeDwellMs = Number(next.edgeDwellMs);
+    if (Number.isFinite(Number(next.retentionDays))) state.retentionDays = Number(next.retentionDays);
     if (typeof next.passwordMode === 'string') state.passwordMode = next.passwordMode;
     if (Array.isArray(next.excludedApps)) state.excludedApps = next.excludedApps.slice();
     if (typeof next.shortcut === 'string' && next.shortcut) state.shortcut = next.shortcut;
@@ -914,6 +918,7 @@
     hotkeyText.textContent = state.shortcut || 'Top edge';
     ver.textContent = `v${state.version}${window.__clipdeckMock ? ' · Preview' : ''}`;
     syncDwellControl();
+    syncRetentionControl();
     syncPrivacyControls();
     syncUpdateCenter();
   }
@@ -1001,6 +1006,18 @@
     dwellValue.textContent = `${value} s`;
   }
 
+  function retentionLabel(days) {
+    const value = Math.max(1, Math.min(30, Math.round(Number(days) || 4)));
+    return value === 1 ? '1 day' : `${value} days`;
+  }
+
+  function syncRetentionControl() {
+    if (!retentionRange || !retentionValue) return;
+    const days = Math.max(1, Math.min(30, Math.round(Number(state.retentionDays) || 4)));
+    retentionRange.value = String(days);
+    retentionValue.textContent = retentionLabel(days);
+  }
+
   function setSettingsOpen(open) {
     if (!settingsPop || !settingsBtn) return;
     settingsOpen = Boolean(open);
@@ -1009,6 +1026,7 @@
     settingsBtn.setAttribute('aria-expanded', String(settingsOpen));
     if (settingsOpen) {
       syncDwellControl();
+      syncRetentionControl();
       syncPrivacyControls();
       syncUpdateCenter();
       if (dwellRange) requestAnimationFrame(() => dwellRange.focus({ preventScroll: true }));
@@ -1195,6 +1213,26 @@
         } catch {
           toast('Could not save the delay', 'warn');
           syncDwellControl();
+        }
+      });
+    }
+
+    if (retentionRange) {
+      retentionRange.addEventListener('input', () => {
+        const days = Number(retentionRange.value);
+        if (Number.isFinite(days)) retentionValue.textContent = retentionLabel(days);
+      });
+
+      retentionRange.addEventListener('change', async () => {
+        const days = Number(retentionRange.value);
+        if (!Number.isFinite(days) || !apiavailable('setRetentionDays')) return;
+        try {
+          const result = await api.setRetentionDays(days);
+          applyState(result);
+          toast(`Unused clips kept for ${retentionLabel(days)}`);
+        } catch {
+          toast('Could not save the cleanup setting', 'warn');
+          syncRetentionControl();
         }
       });
     }

@@ -205,11 +205,12 @@
   let paused = false;
   let launchAtLogin = true;
   let edgeDwellMs = 1600;
+  let retentionDays = 4;
   let passwordMode = 'mark';
   let excludedApps = [];
   let checkedAt = Date.now() - 42 * 60 * 1000;
   const notes =
-    'ClipDeck 1.1.6\n\n• New design: a clean light workspace with a dark sidebar, clip list, large preview, and a settings sheet.';
+    'ClipDeck 1.1.7\n\n• Smaller panel.\n• New setting to choose how many days unused clips are kept before auto-cleanup (1 to 30 days).';
 
   const clone = () => JSON.parse(JSON.stringify(items));
   const cloneRemoved = () => JSON.parse(JSON.stringify(removedItems));
@@ -221,7 +222,7 @@
     message: '',
     checkedAt,
     notes,
-    notesVersion: '1.1.6',
+    notesVersion: '1.1.7',
     releaseUrl: 'https://github.com/AadritIND/Clipdeck/releases/latest',
     downloadUrl: 'https://github.com/AadritIND/Clipdeck/releases/latest',
   });
@@ -231,10 +232,11 @@
     paused,
     launchAtLogin,
     edgeDwellMs,
+    retentionDays,
     passwordMode,
     excludedApps: excludedApps.slice(),
     shortcut: 'Ctrl+Alt+V',
-    version: '1.1.6',
+    version: '1.1.7',
     platform: 'win32',
     update: update(),
     electron: false,
@@ -288,6 +290,10 @@
     },
     setEdgeDwell: async (seconds) => {
       edgeDwellMs = Math.round(Math.max(0.5, Math.min(5, Number(seconds) || 1.6)) * 1000);
+      return state();
+    },
+    setRetentionDays: async (days) => {
+      retentionDays = Math.round(Math.max(1, Math.min(30, Number(days) || 4)));
       return state();
     },
     setPasswordMode: async (mode) => {

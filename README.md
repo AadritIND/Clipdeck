@@ -34,7 +34,7 @@ ClipDeck is a clipboard manager for people who copy all day and don't want a spr
 - **One-click copy** — click any row or press <kbd>Enter</kbd> to put it back on the clipboard.
 - **Pins** keep the clips you use constantly.
 - **Sensitive clipboard protection** — copies that Windows marks as not-for-history, copies made in apps you exclude (such as password managers), and optionally password-like text are kept out of the deck. Password-like clips can be tagged **SENSITIVE** or not saved at all.
-- **Four-day auto-cleanup** removes unpinned clips that have been inactive for four days. Removed clips stay recoverable for seven days in the **Removed** tab, where each clip has an **UNDO** button.
+- **Auto-cleanup** removes unpinned clips once they have been inactive for the number of days you choose in settings (4 days by default, from 1 to 30). Removed clips stay recoverable for seven days in the **Removed** tab, where each clip has an **Undo** button.
 - **Images** are stored as PNGs with fast thumbnails.
 - **Tray resident** — no taskbar window, no dock icon clutter.
 - **Global summon shortcut** — <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> by default.
@@ -47,7 +47,7 @@ ClipDeck copies to the clipboard; it does not auto-paste. Press <kbd>Ctrl</kbd>+
 
 ## Design
 
-The deck is a centered workspace — up to **1060 × 600 px** on a 1920×1080 display — anchored to the top center of the active display. It scales to the available work area on smaller screens. It has three regions:
+The deck is a compact centered workspace — up to **920 × 510 px** on a 1920×1080 display — anchored to the top center of the active display. It scales to the available work area on smaller screens. It has three regions:
 
 - a dark sidebar with the ClipDeck brand, the clip filters and their counts, the watcher toggle, and the Settings button;
 - a search bar and clip list on the left, with a type icon, a snippet, the type, and the age for each clip;
@@ -66,7 +66,7 @@ The palette is a soft neutral canvas, a deep ink sidebar, and a cobalt accent. T
 
 ### Installer
 
-1. Download **`ClipDeck-Setup-1.1.6.exe`** from the [latest release](https://github.com/AadritIND/Clipdeck/releases/latest).
+1. Download **`ClipDeck-Setup-1.1.7.exe`** from the [latest release](https://github.com/AadritIND/Clipdeck/releases/latest).
 2. Run the installer and choose an install location if you want one.
 3. The installer creates a Start Menu shortcut, a desktop shortcut, and an uninstaller.
 4. ClipDeck starts in the system tray. Look for the clipboard icon in the notification area.
@@ -97,7 +97,7 @@ ClipDeck 1.1.0 and newer check the latest stable GitHub release shortly after la
 - **Settings → Updates** shows the current version, the last check time, and a **Check now** button. It also shows the release notes for the latest GitHub release, the current update error with a **Clear** button, and manual links to download the installer or open the release page.
 - Downloads are verified against the SHA-512 in the release's `latest.yml`; the updater only reads from this repository's GitHub Releases.
 
-Update checks are disabled in development builds. The installer is unsigned, so Windows SmartScreen may warn when the downloaded update installer runs. Updates are offered from version 1.1.0 onward. The restart-to-install handoff was corrected in 1.1.2, so users on 1.0.0, 1.1.0, or 1.1.1 should install 1.1.6 once manually. Users on 1.1.2 or newer can use the in-app update.
+Update checks are disabled in development builds. The installer is unsigned, so Windows SmartScreen may warn when the downloaded update installer runs. Updates are offered from version 1.1.0 onward. The restart-to-install handoff was corrected in 1.1.2, so users on 1.0.0, 1.1.0, or 1.1.1 should install 1.1.7 once manually. Users on 1.1.2 or newer can use the in-app update.
 
 ## Using ClipDeck
 
@@ -112,6 +112,10 @@ Hover and edge openings do not steal focus from the app you are typing in. Hotke
 ### Adjust the reveal delay
 
 Click **Settings** at the bottom of the sidebar to open the settings sheet. Drag **Top-edge delay** between **0.5 s and 5.0 s**; the value saves as soon as you release the slider. The setting only changes how long the pointer must rest on the top edge before the deck drops. The global shortcut and tray icon still open it instantly.
+
+### Choose how long clips are kept
+
+In **Settings → Behavior**, drag **Delete unused clips after** between **1 and 30 days** (4 days by default). The value saves when you release the slider. Unpinned clips that stay unused for that many days move to the **Removed** tab. Marked sensitive clips are deleted at once instead. Removed clips are cleared 7 days after removal. Pinned clips are never removed by this cleanup.
 
 ### Protect sensitive clips
 
@@ -169,7 +173,7 @@ ClipDeck has no account, analytics, or telemetry. Clipboard history never leaves
 
 Images are displayed through a private `clipdeck://` protocol. The renderer has a restrictive Content Security Policy and no network access. Clipboard contents are only written back to the Windows clipboard when you choose a clip. The sensitive-data checks run on your computer only; the small PowerShell helper that reads the front app name and the Windows clipboard flags never reads or prints the clipboard content.
 
-History is capped at 120 clips by default; pinned clips are kept when older clips are pruned. Unpinned clips whose last use is at least four days old are removed automatically at startup and then hourly; pinned clips are never removed by that cleanup. Marked sensitive clips are deleted for good instead of moving to the **Removed** tab. Other clips removed by that cleanup move to the **Removed** tab for seven days. Their images stay on disk during that time, and **UNDO** on a row or in the receipt restores the clip with a fresh last-used time. After seven days they are deleted for good. Use **Clear history…** in the tray menu to remove everything, including recently removed clips, or delete individual clips from the deck. Uninstalling leaves your history in place unless you remove the data directory yourself.
+History is capped at 120 clips by default; pinned clips are kept when older clips are pruned. Unpinned clips whose last use is at least the configured number of days old (4 days by default) are removed automatically at startup and then hourly; pinned clips are never removed by that cleanup. Marked sensitive clips are deleted for good instead of moving to the **Removed** tab. Other clips removed by that cleanup move to the **Removed** tab for seven days. Their images stay on disk during that time, and **UNDO** on a row or in the receipt restores the clip with a fresh last-used time. After seven days they are deleted for good. Use **Clear history…** in the tray menu to remove everything, including recently removed clips, or delete individual clips from the deck. Uninstalling leaves your history in place unless you remove the data directory yourself.
 
 ## Development
 
@@ -211,7 +215,7 @@ npm run dist
 The installer is written to:
 
 ```text
-dist/ClipDeck-Setup-1.1.6.exe
+dist/ClipDeck-Setup-1.1.7.exe
 ```
 
 `npm run pack` produces an unpacked build in `dist/win-unpacked/` for smoke testing without installing.
@@ -286,7 +290,7 @@ The status bar only shows it when a newer stable GitHub release exists. Use **Ch
 
 ## Status
 
-Version **1.1.6** — new design: a clean, light workspace with a dark sidebar, clip list, large live preview, centered settings sheet, and a taller centered panel. The clip filters, search, copy/pin/delete actions, keyboard shortcuts, privacy controls, and update flow are unchanged. It builds on 1.1.5's sensitive clipboard protection (Windows no-history flags, excluded apps, and mark or auto-clear for password-like clips), 1.1.4's update center and seven-day **Removed** tab with Undo, 1.1.3's four-day cleanup, adjustable top-edge delay, and corrected updater installer handoff. Windows is the primary target. The renderer and clipboard logic are cross-platform, but the installer, updater, and Startup shortcut flow are Windows-specific. macOS login-item support exists in the main process; Linux autostart is not implemented.
+Version **1.1.7** — a smaller panel (up to 920 × 510 px) with tighter spacing, and a new **Delete unused clips after** setting (1 to 30 days, 4 by default) in **Settings → Behavior**. It builds on 1.1.6's new design (light workspace, dark sidebar, clip list, large live preview, centered settings sheet), 1.1.5's sensitive clipboard protection (Windows no-history flags, excluded apps, and mark or auto-clear for password-like clips), 1.1.4's update center and seven-day **Removed** tab with Undo, 1.1.3's four-day cleanup, adjustable top-edge delay, and corrected updater installer handoff. Windows is the primary target. The renderer and clipboard logic are cross-platform, but the installer, updater, and Startup shortcut flow are Windows-specific. macOS login-item support exists in the main process; Linux autostart is not implemented.
 
 There is no automated test suite yet. The app is smoke-tested manually: clipboard text/image capture, image restore, list/search/filter rendering, pin/delete, hover reveal, pointer-leave dismissal, and the packaged executable.
 

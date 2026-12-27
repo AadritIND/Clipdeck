@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('clipdeck', {
   setPaused: (paused) => invoke('watch:set', Boolean(paused)),
   setLaunchAtLogin: (enabled) => invoke('settings:launchAtLogin', Boolean(enabled)),
   setEdgeDwell: (seconds) => invoke('settings:edgeDwell', Number(seconds)),
+  setRetentionDays: (days) => invoke('settings:retentionDays', Number(days)),
   setPasswordMode: (mode) => invoke('privacy:setPasswordMode', String(mode)),
   setExcludedApps: (apps) => invoke('privacy:setExcludedApps', Array.isArray(apps) ? apps.map(String) : []),
   getUpdateState: () => invoke('updates:get'),

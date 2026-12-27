@@ -119,7 +119,7 @@
                 <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
                 <span id="loginLabel">Start with Windows</span>
               </button>
-              <span class="ver" id="ver">v1.1.6</span>
+              <span class="ver" id="ver">v1.1.7</span>
             </div>
           </footer>
         </main>
@@ -129,7 +129,7 @@
             <header class="sheet-head">
               <div class="sheet-title">
                 <h2>Settings</h2>
-                <p>ClipDeck <span class="ver-chip" id="settingsVersion">v1.1.6</span></p>
+                <p>ClipDeck <span class="ver-chip" id="settingsVersion">v1.1.7</span></p>
               </div>
               <button class="icon-btn" id="settingsClose" type="button" aria-label="Close settings">
                 <span class="ico" id="settingsCloseIcon" aria-hidden="true"></span>
@@ -146,6 +146,14 @@
                   </div>
                   <input class="range" id="dwellRange" type="range" min="0.5" max="5" step="0.1" value="1.6" />
                   <p class="set-hint">How long the pointer rests on the top edge before ClipDeck opens. The shortcut opens it at once.</p>
+                </div>
+                <div class="set-field">
+                  <div class="set-row">
+                    <label for="retentionRange">Delete unused clips after</label>
+                    <output class="set-value" id="retentionValue" for="retentionRange">4 days</output>
+                  </div>
+                  <input class="range" id="retentionRange" type="range" min="1" max="30" step="1" value="4" />
+                  <p class="set-hint">Unpinned clips unused for this many days move to Removed. Removed clips are cleared 7 days after removal.</p>
                 </div>
               </section>
 
